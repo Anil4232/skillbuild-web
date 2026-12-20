@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -42,10 +42,11 @@ const LANGUAGES = [
 ];
 
 function BrandLogo({ compact = false }: { compact?: boolean }) {
+  const gradId = useId();
   return (
     <Link href="/dashboard" className="flex items-center gap-2.5">
       <svg className="h-8 w-8 shrink-0" viewBox="0 0 64 64" fill="none">
-        <path d="M32 10L6 23L32 36L58 23L32 10Z" fill="url(#sbCapNav)" />
+        <path d="M32 10L6 23L32 36L58 23L32 10Z" fill={`url(#${gradId})`} />
         <path
           d="M16 31V43C16 47 23 51 32 51C41 51 48 47 48 43V31L32 39L16 31Z"
           fill="#5B21B6"
@@ -59,7 +60,7 @@ function BrandLogo({ compact = false }: { compact?: boolean }) {
         <circle cx="52" cy="46" r="3.5" fill="#7C3AED" />
         <defs>
           <linearGradient
-            id="sbCapNav"
+            id={gradId}
             x1="6"
             y1="10"
             x2="58"
