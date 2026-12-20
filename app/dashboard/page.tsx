@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, supabase } from "@/lib/api";
 import TutorTab from "@/components/TutorTab";
+import ExamGraderTab from "@/components/ExamGraderTab";
 
 type Row = Record<string, any>;
 
@@ -58,7 +59,7 @@ export default function DashboardPage() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null);
   const [selectedTopic, setSelectedTopic] = useState<SelectedTopic | null>(null);
-  const [activeTab, setActiveTab] = useState<"notes" | "quiz" | "tutor">("notes");
+  const [activeTab, setActiveTab] = useState<"notes" | "quiz" | "tutor" | "exam">("notes");
 
   const [content, setContent] = useState<TopicContent | null>(null);
   const [contentLoading, setContentLoading] = useState(false);
@@ -564,13 +565,23 @@ export default function DashboardPage() {
                 >
                   Ask AI Tutor
                 </button>
+                <button
+                  onClick={() => setActiveTab("exam")}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                    activeTab === "exam"
+                      ? "bg-purple-600 text-white"
+                      : "text-zinc-300 hover:bg-purple-500/10"
+                  }`}
+                >
+                  Exam Grader
+                </button>
               </div>
 
-              {activeTab !== "tutor" && contentLoading && (
+              {(activeTab === "notes" || activeTab === "quiz") && contentLoading && (
                 <p className="text-xs text-zinc-400">Loading topic content...</p>
               )}
 
-              {activeTab !== "tutor" && contentError && (
+              {(activeTab === "notes" || activeTab === "quiz") && contentError && (
                 <div className="rounded-xl border border-red-500/30 bg-red-950/30 p-3 text-xs text-red-200 break-words">
                   {contentError}
                 </div>
@@ -709,6 +720,13 @@ export default function DashboardPage() {
 
               {activeTab === "tutor" && (
                 <TutorTab
+                  topicId={String(selectedTopic.topic.id)}
+                  topicName={String(selectedTopic.topic.title ?? selectedTopic.topic.name)}
+                />
+              )}
+
+              {activeTab === "exam" && (
+                <ExamGraderTab
                   topicId={String(selectedTopic.topic.id)}
                   topicName={String(selectedTopic.topic.title ?? selectedTopic.topic.name)}
                 />
