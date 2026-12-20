@@ -1,5 +1,7 @@
 "use client";
 
+
+import AppShell from "@/components/AppShell";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, supabase } from "@/lib/api";
@@ -290,7 +292,7 @@ export default function AdminPage() {
   });
 
   return (
-    <main className="min-h-screen bg-[#f6f3ff] text-[#140d29] p-6 md:p-10">
+    <AppShell isAdmin={true}>
       <div className="max-w-5xl mx-auto space-y-6">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -342,11 +344,11 @@ export default function AdminPage() {
               </div>
               <div className="rounded-xl border border-purple-200 bg-white p-4">
                 <p className="text-xs text-slate-500">Open Tutor Reports</p>
-                <p className="text-2xl font-semibold text-purple-800">{reports.length}</p>
+                <p className="text-3xl font-extrabold tracking-tight text-[#140d29]">{reports.length}</p>
               </div>
               <div className="rounded-xl border border-purple-200 bg-white p-4">
                 <p className="text-xs text-slate-500">Semantic Cache Entries</p>
-                <p className="text-2xl font-semibold text-purple-800">{cacheEntries.length}</p>
+                <p className="text-3xl font-extrabold tracking-tight text-[#140d29]">{cacheEntries.length}</p>
               </div>
             </div>
 
@@ -751,6 +753,6 @@ export default function AdminPage() {
           </>
         )}
       </div>
-    </main>
+    </AppShell>
   );
 }

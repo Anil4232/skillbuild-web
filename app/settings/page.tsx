@@ -1,5 +1,7 @@
 "use client";
 
+
+import AppShell from "@/components/AppShell";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -111,11 +113,11 @@ export default function SettingsPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#f6f3ff] text-[#140d29] p-6 md:p-10">
+    <AppShell>
       <div className="max-w-2xl mx-auto space-y-6">
         <header className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-semibold text-purple-800">Settings</h1>
+            <h1 className="text-3xl font-extrabold tracking-tight text-[#140d29]">Settings</h1>
             <p className="text-sm text-slate-500">
               Account, optional personal API key &amp; privacy controls
             </p>
@@ -241,6 +243,6 @@ export default function SettingsPage() {
 
         {message && <p className="text-xs text-purple-700">{message}</p>}
       </div>
-    </main>
+    </AppShell>
   );
 }

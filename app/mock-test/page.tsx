@@ -1,5 +1,7 @@
 "use client";
 
+
+import AppShell from "@/components/AppShell";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, supabase } from "@/lib/api";
@@ -282,11 +284,11 @@ export default function MockTestPage() {
   const answeredCount = Object.keys(answers).length;
 
   return (
-    <main className="min-h-screen bg-[#f6f3ff] text-[#140d29] p-6 md:p-10">
-      <div className="max-w-4xl mx-auto space-y-6">
+    <AppShell>
+      <div className="space-y-6">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold text-purple-800">
+            <h1 className="text-3xl font-extrabold tracking-tight text-[#140d29]">
               R23 Timed Mock Tests
             </h1>
             <p className="text-sm text-slate-500">
@@ -537,7 +539,7 @@ export default function MockTestPage() {
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <p className="text-xs text-slate-500">Mock Exam Result</p>
-                  <h2 className="text-2xl font-semibold text-purple-800 mt-1">
+                  <h2 className="text-3xl font-extrabold tracking-tight text-[#140d29] mt-1">
                     {result.score} / {result.total_questions}{" "}
                     <span className="text-base font-normal text-slate-700">
                       ({Math.round(result.accuracy_pct)}%)
@@ -556,12 +558,6 @@ export default function MockTestPage() {
                     className="rounded-lg bg-purple-600 hover:bg-purple-500 px-4 py-2 text-xs font-medium text-white"
                   >
                     Take Another Test
-                  </button>
-                  <button
-                    onClick={() => router.push("/dashboard")}
-                    className="rounded-lg border border-purple-200 px-4 py-2 text-xs text-purple-800 hover:bg-purple-500/10"
-                  >
-                    Dashboard
                   </button>
                 </div>
               </div>
@@ -671,6 +667,6 @@ export default function MockTestPage() {
           </div>
         ) : null}
       </div>
-    </main>
+    </AppShell>
   );
 }

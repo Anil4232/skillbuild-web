@@ -1,5 +1,7 @@
 "use client";
 
+
+import AppShell from "@/components/AppShell";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, supabase } from "@/lib/api";
@@ -166,11 +168,11 @@ export default function MyFilesPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#f6f3ff] text-[#140d29] p-6 md:p-10">
-      <div className="max-w-3xl mx-auto space-y-6">
+    <AppShell>
+      <div className="space-y-6">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold text-purple-800">
+            <h1 className="text-3xl font-extrabold tracking-tight text-[#140d29]">
               My Study Files (Private RAG)
             </h1>
             <p className="text-sm text-slate-500">
@@ -286,6 +288,6 @@ export default function MyFilesPage() {
           )}
         </section>
       </div>
-    </main>
+    </AppShell>
   );
 }
