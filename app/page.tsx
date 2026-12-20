@@ -581,28 +581,8 @@ export default function HomePage() {
               Checking your session...
             </p>
           ) : isOnboarded && userEmail ? (
-            <div className="space-y-5 text-center">
-              <div className="space-y-1">
-                <p className="text-xs font-semibold uppercase tracking-wider text-purple-700">
-                  Signed in
-                </p>
-                <h2 className="text-2xl font-bold text-slate-900">
-                  {profileName}
-                </h2>
-                <p className="text-sm text-slate-500">{userEmail}</p>
-              </div>
-              <button
-                onClick={() => router.push("/dashboard")}
-                className="flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#4c1d95] via-[#6d28d9] to-[#9333ea] py-3.5 text-sm font-semibold text-white shadow-lg shadow-purple-600/30 transition hover:-translate-y-0.5 hover:brightness-105"
-              >
-                Open Dashboard <ArrowRight className="h-4 w-4" />
-              </button>
-              <button
-                onClick={handleSignOut}
-                className="w-full rounded-full border border-slate-200 py-2.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
-              >
-                Sign Out
-              </button>
+            <div className="py-10 text-center text-sm font-medium text-purple-700">
+              Opening your dashboard...
             </div>
           ) : (
             <div className="space-y-5">
