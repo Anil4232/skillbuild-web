@@ -311,12 +311,6 @@ export default function AdminPage() {
             >
               {loading ? "Refreshing..." : "Refresh"}
             </button>
-            <button
-              onClick={() => router.push("/dashboard")}
-              className="rounded-lg border border-purple-200 px-3.5 py-1.5 text-xs text-slate-800 hover:bg-purple-500/10"
-            >
-              ← Dashboard
-            </button>
           </div>
         </header>
 

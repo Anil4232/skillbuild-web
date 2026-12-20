@@ -122,12 +122,6 @@ export default function SettingsPage() {
               Account, optional personal API key &amp; privacy controls
             </p>
           </div>
-          <button
-            onClick={() => router.push("/dashboard")}
-            className="rounded-lg border border-purple-200 px-3.5 py-1.5 text-xs text-purple-800 hover:bg-purple-500/10"
-          >
-            ← Dashboard
-          </button>
         </header>
 
         <section className="rounded-2xl border border-purple-500/25 bg-white p-5 space-y-2">

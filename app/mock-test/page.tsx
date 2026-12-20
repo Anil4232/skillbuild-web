@@ -295,12 +295,6 @@ export default function MockTestPage() {
               Server-graded unit &amp; full-subject MCQ practice with unit-wise weak-spot analysis
             </p>
           </div>
-          <button
-            onClick={() => router.push("/dashboard")}
-            className="rounded-lg border border-purple-200 px-3.5 py-1.5 text-xs text-purple-800 hover:bg-purple-500/10"
-          >
-            ← Dashboard
-          </button>
         </header>
 
         {error && (

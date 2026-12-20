@@ -179,12 +179,6 @@ export default function MyFilesPage() {
               Upload PDFs, PowerPoint slides, Word docs, Excel/CSV sheets, images, or code notes for cited AI Tutor answers
             </p>
           </div>
-          <button
-            onClick={() => router.push("/dashboard")}
-            className="rounded-lg border border-purple-200 px-3.5 py-1.5 text-xs text-purple-800 hover:bg-purple-500/10"
-          >
-            ← Dashboard
-          </button>
         </header>
 
         {/* Upload Card */}
