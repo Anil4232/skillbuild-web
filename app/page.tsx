@@ -170,6 +170,8 @@ export default function HomePage() {
               setProfileName(
                 prof.username || metaName || session.user.email || "Student"
               );
+              router.replace("/dashboard");
+              return;
             } else {
               setIsOnboarded(false);
               setView("signup-complete");
