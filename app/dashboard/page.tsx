@@ -46,6 +46,11 @@ type ProgressRecord = {
   quiz_total?: number | null;
 };
 
+function isWeakTopic(prog?: ProgressRecord): boolean {
+  if (!prog || !prog.quiz_total || prog.quiz_total <= 0) return false;
+  return (prog.quiz_score ?? 0) / prog.quiz_total < 0.7;
+}
+
 export default function DashboardPage() {
   const router = useRouter();
   const [data, setData] = useState<CatalogData | null>(null);
@@ -129,16 +134,21 @@ export default function DashboardPage() {
     }
   }
 
-  async function toggleCompleted(topicId: string, nextCompleted: boolean) {
+  async function saveTopicProgress(
+    topicId: string,
+    nextCompleted: boolean,
+    customMessage?: string
+  ) {
     setSavingProgress(true);
     setProgressMessage("");
 
     const quizzes = content?.quizzes ?? [];
-    const quizTotal = quizzes.length > 0 ? quizzes.length : null;
-    const quizScore =
-      quizzes.length > 0
-        ? quizzes.filter((q) => answers[q.id] === q.correct_index).length
-        : null;
+    const existing = progressMap[topicId];
+    const hasQuizAnswers = quizzes.length > 0 && Object.keys(answers).length > 0;
+    const quizTotal = hasQuizAnswers ? quizzes.length : existing?.quiz_total ?? null;
+    const quizScore = hasQuizAnswers
+      ? quizzes.filter((q) => answers[q.id] === q.correct_index).length
+      : existing?.quiz_score ?? null;
 
     try {
       const res = await api("/me/progress", {
@@ -163,7 +173,8 @@ export default function DashboardPage() {
       };
       setProgressMap((prev) => ({ ...prev, [topicId]: nextRow }));
       setProgressMessage(
-        nextCompleted ? "Marked as completed." : "Marked as incomplete."
+        customMessage ??
+          (nextCompleted ? "Marked as completed." : "Marked as incomplete.")
       );
     } catch (err) {
       setProgressMessage(err instanceof Error ? err.message : "Failed to save progress");
@@ -190,6 +201,20 @@ export default function DashboardPage() {
     );
   }
 
+  function getSubjectProgress(subj: Row): { done: number; total: number } {
+    const uList = getUnitsForSubject(subj);
+    let done = 0;
+    let total = 0;
+    for (const u of uList) {
+      const tList = getTopicsForUnit(u);
+      total += tList.length;
+      for (const t of tList) {
+        if (progressMap[String(t.id)]?.completed) done += 1;
+      }
+    }
+    return { done, total };
+  }
+
   const activeSubject = data?.subjects.find(
     (s, idx) => String(s.id ?? s.code ?? idx) === selectedSubjectId
   );
@@ -199,10 +224,30 @@ export default function DashboardPage() {
     ? data.topics.filter((t) => progressMap[String(t.id)]?.completed).length
     : 0;
 
+  const weakTopics: SelectedTopic[] = [];
+  if (data) {
+    const unitById: Record<string, Row> = {};
+    for (const u of data.units) unitById[String(u.id)] = u;
+    const subjById: Record<string, Row> = {};
+    for (const s of data.subjects) subjById[String(s.id)] = s;
+
+    for (const topic of data.topics) {
+      const prog = progressMap[String(topic.id)];
+      if (isWeakTopic(prog)) {
+        const unit = unitById[String(topic.unit_id)];
+        const subject = unit ? subjById[String(unit.subject_id)] : undefined;
+        if (unit && subject) {
+          weakTopics.push({ topic, unit, subject });
+        }
+      }
+    }
+  }
+
   const selectedProgress = selectedTopic
     ? progressMap[String(selectedTopic.topic.id)]
     : undefined;
   const isSelectedCompleted = Boolean(selectedProgress?.completed);
+  const answeredInDrawer = Object.keys(answers).length;
 
   return (
     <main className="min-h-screen bg-[#090611] text-zinc-100 p-6 md:p-10">
@@ -216,7 +261,7 @@ export default function DashboardPage() {
               Click any topic to open study notes, practice quiz &amp; AI tutor
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {isAdmin && (
               <button
                 onClick={() => router.push("/admin")}
@@ -225,6 +270,12 @@ export default function DashboardPage() {
                 Admin
               </button>
             )}
+            <button
+              onClick={() => router.push("/mock-test")}
+              className="rounded-lg border border-emerald-500/40 bg-emerald-950/30 px-3 py-1.5 text-xs text-emerald-200 hover:bg-emerald-500/20"
+            >
+              Mock Tests
+            </button>
             <button
               onClick={() => router.push("/pdfs")}
               className="rounded-lg border border-purple-500/30 px-3 py-1.5 text-xs text-purple-200 hover:bg-purple-500/10"
@@ -285,26 +336,80 @@ export default function DashboardPage() {
               </div>
             </div>
 
+            {weakTopics.length > 0 && (
+              <div className="rounded-2xl border border-amber-500/35 bg-amber-950/20 p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold text-amber-200">
+                      Needs Revision ({weakTopics.length}{" "}
+                      {weakTopics.length === 1 ? "topic" : "topics"} below 70% quiz accuracy)
+                    </p>
+                    <p className="text-[11px] text-zinc-400">
+                      Revisit notes, ask the AI Tutor, and retake the quiz to clear these flags.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => router.push("/mock-test")}
+                    className="rounded-lg border border-amber-500/40 bg-amber-950/40 px-3 py-1.5 text-[11px] font-medium text-amber-200 hover:bg-amber-500/20"
+                  >
+                    Practice Mock Test →
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {weakTopics.map((item) => {
+                    const p = progressMap[String(item.topic.id)];
+                    return (
+                      <button
+                        key={item.topic.id}
+                        onClick={() => openTopic(item)}
+                        className="rounded-lg border border-amber-500/30 bg-[#120c22] px-3 py-1.5 text-xs text-amber-100 hover:border-amber-400 transition"
+                      >
+                        {item.topic.title ?? item.topic.name}{" "}
+                        <span className="text-amber-300 font-mono ml-1">
+                          ({p?.quiz_score ?? 0}/{p?.quiz_total ?? 0})
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="grid md:grid-cols-2 gap-3">
               {data.subjects.map((subj, idx) => {
                 const sid = String(subj.id ?? subj.code ?? idx);
                 const isSelected = sid === selectedSubjectId;
+                const sp = getSubjectProgress(subj);
+                const pct = sp.total > 0 ? Math.round((sp.done / sp.total) * 100) : 0;
                 return (
                   <button
                     key={sid}
                     onClick={() => setSelectedSubjectId(sid)}
-                    className={`text-left rounded-xl border p-4 transition ${
+                    className={`text-left rounded-xl border p-4 space-y-2.5 transition ${
                       isSelected
                         ? "border-purple-400 bg-purple-950/40"
                         : "border-purple-500/20 bg-[#120c22] hover:border-purple-500/40"
                     }`}
                   >
-                    <p className="font-medium text-zinc-100">
-                      {subj.name ?? subj.title ?? subj.code}
-                    </p>
-                    {subj.code && (
-                      <p className="text-xs text-purple-300 mt-1">{subj.code}</p>
-                    )}
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-medium text-zinc-100">
+                          {subj.name ?? subj.title ?? subj.code}
+                        </p>
+                        {subj.code && (
+                          <p className="text-xs text-purple-300 mt-0.5">{subj.code}</p>
+                        )}
+                      </div>
+                      <span className="text-[11px] font-medium text-emerald-300">
+                        {sp.done}/{sp.total} ({pct}%)
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-[#090611] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-purple-500 to-emerald-400 transition-all"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
                   </button>
                 );
               })}
@@ -312,9 +417,17 @@ export default function DashboardPage() {
 
             {activeSubject && (
               <div className="rounded-2xl border border-purple-500/30 bg-[#120c22] p-5 space-y-4">
-                <h2 className="text-lg font-medium text-purple-200">
-                  {activeSubject.name ?? activeSubject.title} · Units
-                </h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-lg font-medium text-purple-200">
+                    {activeSubject.name ?? activeSubject.title} · Units
+                  </h2>
+                  <button
+                    onClick={() => router.push("/mock-test")}
+                    className="rounded-lg border border-purple-500/30 px-3 py-1 text-xs text-purple-200 hover:bg-purple-500/10"
+                  >
+                    Take Subject Mock Test →
+                  </button>
+                </div>
 
                 {activeUnits.length === 0 ? (
                   <p className="text-sm text-zinc-400">
@@ -338,6 +451,7 @@ export default function DashboardPage() {
                               {topics.map((topic, tIdx) => {
                                 const prog = progressMap[String(topic.id)];
                                 const done = Boolean(prog?.completed);
+                                const weak = isWeakTopic(prog);
                                 return (
                                   <li key={topic.id ?? tIdx}>
                                     <button
@@ -354,6 +468,11 @@ export default function DashboardPage() {
                                         {topic.title ?? topic.name ?? JSON.stringify(topic)}
                                       </span>
                                       <span className="flex items-center gap-2 shrink-0">
+                                        {weak && (
+                                          <span className="rounded-full border border-amber-500/45 bg-amber-950/50 px-2 py-0.5 text-[10px] text-amber-300">
+                                            Needs Revision
+                                          </span>
+                                        )}
                                         {prog?.quiz_total ? (
                                           <span className="rounded-full border border-purple-500/30 bg-purple-950/40 px-2 py-0.5 text-[10px] text-purple-200">
                                             {prog.quiz_score ?? 0}/{prog.quiz_total}
@@ -564,6 +683,22 @@ export default function DashboardPage() {
                         </div>
                       );
                     })}
+
+                    {answeredInDrawer > 0 && (
+                      <button
+                        disabled={savingProgress}
+                        onClick={() =>
+                          saveTopicProgress(
+                            String(selectedTopic.topic.id),
+                            isSelectedCompleted,
+                            "Quiz score saved."
+                          )
+                        }
+                        className="w-full rounded-lg border border-purple-400/40 bg-purple-950/40 hover:bg-purple-900/40 px-4 py-2 text-xs font-medium text-purple-100 transition disabled:opacity-50"
+                      >
+                        {savingProgress ? "Saving Score..." : "Save Quiz Score"}
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div className="rounded-xl border border-purple-500/20 bg-[#0d0819] p-4 text-xs text-zinc-400">
@@ -584,7 +719,10 @@ export default function DashboardPage() {
               <button
                 disabled={savingProgress}
                 onClick={() =>
-                  toggleCompleted(String(selectedTopic.topic.id), !isSelectedCompleted)
+                  saveTopicProgress(
+                    String(selectedTopic.topic.id),
+                    !isSelectedCompleted
+                  )
                 }
                 className={`w-full rounded-lg px-4 py-2.5 text-sm font-medium transition disabled:opacity-50 ${
                   isSelectedCompleted
