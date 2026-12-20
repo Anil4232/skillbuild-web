@@ -87,8 +87,12 @@ export default function SettingsPage() {
 
   async function handleSignOut() {
     setBusy("signout");
-    await supabase.auth.signOut();
-    router.push("/");
+    try {
+      await supabase.auth.signOut({ scope: "local" });
+    } catch {
+      // Ignore network sign-out errors
+    }
+    window.location.replace("/");
   }
 
   async function handleDeleteAccount() {
@@ -105,8 +109,17 @@ export default function SettingsPage() {
         return;
       }
       setUserGeminiKey("");
-      await supabase.auth.signOut();
-      router.push("/");
+      try {
+        await supabase.auth.signOut({ scope: "local" });
+      } catch {
+        // Account is already deleted on the server
+      }
+      for (const key of Object.keys(localStorage)) {
+        if (key.startsWith("sb-") && key.endsWith("-auth-token")) {
+          localStorage.removeItem(key);
+        }
+      }
+      window.location.replace("/");
     } finally {
       setBusy("");
     }
