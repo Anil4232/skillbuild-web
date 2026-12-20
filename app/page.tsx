@@ -335,10 +335,25 @@ export default function HomePage() {
     }
   }
 
+  async function clearAccidentalSession() {
+    try {
+      await supabase.auth.signOut({ scope: "local" });
+    } catch {}
+    try {
+      for (const k of Object.keys(localStorage)) {
+        if (k.startsWith("sb-")) localStorage.removeItem(k);
+      }
+      for (const k of Object.keys(sessionStorage)) {
+        if (k.startsWith("sb-")) sessionStorage.removeItem(k);
+      }
+    } catch {}
+  }
+
   async function handleContinueWithGoogle() {
     resetMessages();
     setBusy(true);
     try {
+      await clearAccidentalSession();
       const { error: oauthErr } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {
@@ -346,6 +361,9 @@ export default function HomePage() {
             typeof window !== "undefined"
               ? `${window.location.origin}/`
               : undefined,
+          queryParams: {
+            prompt: "select_account",
+          },
         },
       });
       if (oauthErr) {
@@ -887,9 +905,26 @@ export default function HomePage() {
               {view === "signup-complete" && (
                 <form onSubmit={handleCompleteSignup} className="space-y-4">
                   <div className="space-y-1">
-                    <h2 className="text-xl font-bold text-slate-900">
-                      Finish Creating Your Account
-                    </h2>
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-xl font-bold text-slate-900">
+                        Finish Creating Your Account
+                      </h2>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          resetMessages();
+                          setBusy(true);
+                          await clearAccidentalSession();
+                          setUserEmail("");
+                          setBusy(false);
+                          setView("login");
+                        }}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-800"
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" /> Back
+                      </button>
+                    </div>
                     {userEmail && (
                       <p className="text-xs font-medium text-purple-700">
                         Google verified: {userEmail}
