@@ -685,15 +685,36 @@ export default function HomePage() {
                     <div className="flex justify-end">
                       <button
                         type="button"
-                        onClick={() => {
+                        disabled={busy}
+                        onClick={async () => {
                           resetMessages();
-                          const trimmed = loginEmail.trim();
+                          const trimmed = loginEmail.trim().toLowerCase();
                           if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
                             setError("Please enter a valid email address above first, then click Forgot password.");
                             return;
                           }
-                          setResetEmail(trimmed);
-                          setView("forgot-email");
+                          setBusy(true);
+                          try {
+                            const res = await api("/auth/check-email", {
+                              method: "POST",
+                              body: JSON.stringify({ email: trimmed }),
+                            });
+                            if (!res.ok) {
+                              setError("Unable to verify email right now. Please try again.");
+                              return;
+                            }
+                            const data = await res.json();
+                            if (!data.exists) {
+                              setError("No account found with this email address. Please check your email or create a new account.");
+                              return;
+                            }
+                            setResetEmail(trimmed);
+                            setView("forgot-email");
+                          } catch {
+                            setError("Unable to verify email right now. Please try again.");
+                          } finally {
+                            setBusy(false);
+                          }
                         }}
                         className="text-xs font-medium text-purple-700 hover:underline"
                       >
