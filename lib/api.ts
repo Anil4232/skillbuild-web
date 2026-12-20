@@ -31,6 +31,79 @@ export const login = () =>
     },
   });
 
+// --- Phase 8: Render Free Cold-Start Tracking ---
+const IDLE_WINDOW_MS = 14 * 60 * 1000;
+const WAKEUP_BANNER_DELAY_MS = 3500;
+
+let lastAliveAt = 0;
+let pendingColdRequests = 0;
+let isWakingBannerVisible = false;
+let wakeupTimer: ReturnType<typeof setTimeout> | null = null;
+let warmupInFlight = false;
+const wakeupListeners = new Set<(waking: boolean) => void>();
+
+function isServerWarm(): boolean {
+  return lastAliveAt > 0 && Date.now() - lastAliveAt < IDLE_WINDOW_MS;
+}
+
+function notifyWakeup(next: boolean) {
+  if (isWakingBannerVisible === next) return;
+  isWakingBannerVisible = next;
+  wakeupListeners.forEach((fn) => fn(next));
+}
+
+function trackRequestStart(): boolean {
+  if (typeof window === "undefined" || isServerWarm()) return false;
+  pendingColdRequests += 1;
+  if (!isWakingBannerVisible && !wakeupTimer) {
+    wakeupTimer = setTimeout(() => {
+      wakeupTimer = null;
+      if (pendingColdRequests > 0 && !isServerWarm()) {
+        notifyWakeup(true);
+      }
+    }, WAKEUP_BANNER_DELAY_MS);
+  }
+  return true;
+}
+
+function trackRequestEnd(tracked: boolean, serverResponded: boolean) {
+  if (serverResponded) {
+    lastAliveAt = Date.now();
+  }
+  if (!tracked) return;
+  pendingColdRequests = Math.max(0, pendingColdRequests - 1);
+  if (serverResponded || pendingColdRequests === 0) {
+    if (wakeupTimer) {
+      clearTimeout(wakeupTimer);
+      wakeupTimer = null;
+    }
+    notifyWakeup(false);
+  }
+}
+
+export function subscribeWakeup(listener: (waking: boolean) => void): () => void {
+  wakeupListeners.add(listener);
+  listener(isWakingBannerVisible);
+  return () => {
+    wakeupListeners.delete(listener);
+  };
+}
+
+export function warmUpBackend(): void {
+  if (typeof window === "undefined" || isServerWarm() || warmupInFlight) return;
+  const baseUrl = process.env.NEXT_PUBLIC_API_URL;
+  if (!baseUrl) return;
+
+  warmupInFlight = true;
+  const tracked = trackRequestStart();
+  fetch(`${baseUrl}/health`, { method: "GET", cache: "no-store" })
+    .then((res) => trackRequestEnd(tracked, res.ok))
+    .catch(() => trackRequestEnd(tracked, false))
+    .finally(() => {
+      warmupInFlight = false;
+    });
+}
+
 export async function api(path: string, options: RequestInit = {}) {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
@@ -38,13 +111,21 @@ export async function api(path: string, options: RequestInit = {}) {
   const isFormData =
     typeof FormData !== "undefined" && options.body instanceof FormData;
 
-  return fetch(`${process.env.NEXT_PUBLIC_API_URL}${path}`, {
-    ...options,
-    headers: {
-      ...(!isFormData ? { "Content-Type": "application/json" } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(userGeminiKey ? { "X-User-Gemini-Key": userGeminiKey } : {}),
-      ...(options.headers ?? {}),
-    },
-  });
+  const tracked = trackRequestStart();
+  try {
+    const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}${path}`, {
+      ...options,
+      headers: {
+        ...(!isFormData ? { "Content-Type": "application/json" } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(userGeminiKey ? { "X-User-Gemini-Key": userGeminiKey } : {}),
+        ...(options.headers ?? {}),
+      },
+    });
+    trackRequestEnd(tracked, true);
+    return res;
+  } catch (err) {
+    trackRequestEnd(tracked, false);
+    throw err;
+  }
 }

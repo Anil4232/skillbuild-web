@@ -1,460 +1,755 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { api } from "@/lib/api";
+import { api, supabase } from "@/lib/api";
 
-interface TopicNote {
-  id: string;
-  topic_id: string;
-  definition: string;
-  key_points: string[];
-  worked_example: string | null;
-  exam_priority: string;
-  status: string;
-  source_refs?: string[];
-}
+type NoteData = {
+  definition?: string;
+  key_points?: string[];
+  worked_example?: string | null;
+  exam_priority?: string;
+  status?: string;
+};
 
-interface TopicQuiz {
+type QuizData = {
   id: string;
-  topic_id: string;
   question: string;
   options: string[];
   correct_index: number;
-  explanation: string;
-  status: string;
-}
+  explanation?: string;
+  status?: string;
+};
 
-interface ReviewItem {
+type ReviewItem = {
   topic_id: string;
   topic_name: string;
   unit_title: string;
   subject_code: string;
   subject_name: string;
-  overall_status: "draft" | "approved";
-  note: TopicNote | null;
-  quizzes: TopicQuiz[];
-}
+  overall_status: "approved" | "draft";
+  note: NoteData | null;
+  quizzes: QuizData[];
+};
 
-export default function AdminReviewPage() {
+type TutorReport = {
+  id: string;
+  message_id: string;
+  reason: string;
+  created_at?: string;
+  topic_id?: string | null;
+  topic_name: string;
+  message_content?: string | null;
+  provider?: string | null;
+  model?: string | null;
+  mode?: string | null;
+};
+
+type CacheEntry = {
+  id: string;
+  topic_id?: string | null;
+  topic_name: string;
+  mode: string;
+  question_text: string;
+  answer_text: string;
+  provider?: string | null;
+  model?: string | null;
+  hit_count?: number | null;
+  created_at?: string;
+};
+
+export default function AdminPage() {
   const router = useRouter();
-  const [items, setItems] = useState<ReviewItem[]>([]);
-  const [filter, setFilter] = useState<"draft" | "all">("draft");
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [toast, setToast] = useState("");
-  const [busyId, setBusyId] = useState<string | null>(null);
 
-  async function loadReview() {
+  const [tab, setTab] = useState<"content" | "reports" | "cache">("content");
+  const [loading, setLoading] = useState(true);
+  const [forbidden, setForbidden] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  // Tab 1: Content Review
+  const [items, setItems] = useState<ReviewItem[]>([]);
+  const [statusFilter, setStatusFilter] = useState<"all" | "draft" | "approved">("all");
+  const [expandedTopicId, setExpandedTopicId] = useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = useState<{
+    definition: string;
+    keyPointsText: string;
+    worked_example: string;
+    exam_priority: string;
+  }>({
+    definition: "",
+    keyPointsText: "",
+    worked_example: "",
+    exam_priority: "High",
+  });
+  const [quizDrafts, setQuizDrafts] = useState<Record<string, QuizData>>({});
+  const [busyKey, setBusyKey] = useState("");
+
+  // Tab 2: Tutor Reports
+  const [reports, setReports] = useState<TutorReport[]>([]);
+
+  // Tab 3: Semantic Cache
+  const [cacheEntries, setCacheEntries] = useState<CacheEntry[]>([]);
+  const [cacheSearch, setCacheSearch] = useState("");
+
+  const loadAllAdminData = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const res = await api("/admin/review");
-      if (!res.ok) {
-        setError(`Error ${res.status}: ${await res.text()}`);
+      const reviewRes = await api("/admin/review");
+      if (reviewRes.status === 403) {
+        setForbidden(true);
         return;
       }
-      const data = await res.json();
-      setItems(data.items || []);
+      if (!reviewRes.ok) {
+        setError(`Failed to load admin review (${reviewRes.status}): ${await reviewRes.text()}`);
+        return;
+      }
+      const reviewJson = await reviewRes.json();
+      setItems(reviewJson.items ?? []);
+
+      const [repRes, cacheRes] = await Promise.all([
+        api("/admin/reports"),
+        api("/admin/cache"),
+      ]);
+      if (repRes.ok) {
+        const repJson = await repRes.json();
+        setReports(repJson.reports ?? []);
+      }
+      if (cacheRes.ok) {
+        const cacheJson = await cacheRes.json();
+        setCacheEntries(cacheJson.entries ?? []);
+      }
     } catch (e) {
-      setError(String(e));
+      setError(e instanceof Error ? e.message : "Failed to load admin dashboard");
     } finally {
       setLoading(false);
     }
-  }
-
-  useEffect(() => {
-    loadReview();
   }, []);
 
-  function updateLocalNote(topicId: string, patch: Partial<TopicNote>) {
-    setItems((prev) =>
-      prev.map((item) =>
-        item.topic_id === topicId && item.note
-          ? { ...item, note: { ...item.note, ...patch } }
-          : item
-      )
-    );
+  useEffect(() => {
+    async function init() {
+      const { data } = await supabase.auth.getSession();
+      if (!data.session) {
+        router.push("/");
+        return;
+      }
+      await loadAllAdminData();
+    }
+    init();
+  }, [router, loadAllAdminData]);
+
+  function toggleExpand(item: ReviewItem) {
+    if (expandedTopicId === item.topic_id) {
+      setExpandedTopicId(null);
+      return;
+    }
+    setExpandedTopicId(item.topic_id);
+    setNotice("");
+    setNoteDraft({
+      definition: item.note?.definition ?? "",
+      keyPointsText: (item.note?.key_points ?? []).join("\n"),
+      worked_example: item.note?.worked_example ?? "",
+      exam_priority: item.note?.exam_priority ?? "High",
+    });
+    const nextQ: Record<string, QuizData> = {};
+    for (const q of item.quizzes) {
+      nextQ[q.id] = {
+        ...q,
+        options: Array.isArray(q.options) ? [...q.options] : ["", "", "", ""],
+        explanation: q.explanation ?? "",
+      };
+    }
+    setQuizDrafts(nextQ);
   }
 
-  function updateLocalQuiz(topicId: string, quizId: string, patch: Partial<TopicQuiz>) {
-    setItems((prev) =>
-      prev.map((item) =>
-        item.topic_id === topicId
-          ? {
-              ...item,
-              quizzes: item.quizzes.map((q) => (q.id === quizId ? { ...q, ...patch } : q)),
-            }
-          : item
-      )
-    );
-  }
-
-  async function saveNote(item: ReviewItem) {
-    if (!item.note) return;
-    setBusyId(`note-${item.topic_id}`);
-    setToast("");
+  async function saveNote(topicId: string) {
+    setBusyKey(`note-${topicId}`);
+    setNotice("");
+    setError("");
     try {
-      const res = await api(`/admin/topics/${item.topic_id}/note`, {
+      const res = await api(`/admin/topics/${topicId}/note`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          definition: item.note.definition,
-          key_points: item.note.key_points,
-          worked_example: item.note.worked_example,
-          exam_priority: item.note.exam_priority,
+          definition: noteDraft.definition,
+          key_points: noteDraft.keyPointsText
+            .split("\n")
+            .map((l) => l.trim())
+            .filter(Boolean),
+          worked_example: noteDraft.worked_example.trim() || null,
+          exam_priority: noteDraft.exam_priority,
         }),
       });
       if (!res.ok) {
-        setToast(`Failed to save note (${res.status})`);
+        setError(`Save note failed (${res.status}): ${await res.text()}`);
         return;
       }
-      setToast(`Saved notes for "${item.topic_name}".`);
+      setNotice("Saved study note changes.");
+      await loadAllAdminData();
     } finally {
-      setBusyId(null);
+      setBusyKey("");
     }
   }
 
-  async function saveQuiz(quiz: TopicQuiz) {
-    setBusyId(`quiz-${quiz.id}`);
-    setToast("");
+  async function saveQuiz(quizId: string) {
+    const draft = quizDrafts[quizId];
+    if (!draft) return;
+    setBusyKey(`quiz-${quizId}`);
+    setNotice("");
+    setError("");
     try {
-      const res = await api(`/admin/quizzes/${quiz.id}`, {
+      const res = await api(`/admin/quizzes/${quizId}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          question: quiz.question,
-          options: quiz.options,
-          correct_index: quiz.correct_index,
-          explanation: quiz.explanation,
+          question: draft.question,
+          options: draft.options,
+          correct_index: Number(draft.correct_index),
+          explanation: draft.explanation ?? "",
         }),
       });
       if (!res.ok) {
-        setToast(`Failed to save MCQ (${res.status})`);
+        setError(`Save quiz failed (${res.status}): ${await res.text()}`);
         return;
       }
-      setToast("Saved MCQ changes.");
+      setNotice("Saved MCQ changes.");
+      await loadAllAdminData();
     } finally {
-      setBusyId(null);
+      setBusyKey("");
     }
   }
 
-  async function approveTopic(item: ReviewItem) {
-    setBusyId(`approve-${item.topic_id}`);
-    setToast("");
+  async function approveTopic(topicId: string) {
+    setBusyKey(`approve-${topicId}`);
+    setNotice("");
+    setError("");
     try {
-      const res = await api(`/admin/topics/${item.topic_id}/approve`, {
+      const res = await api(`/admin/topics/${topicId}/approve`, {
         method: "POST",
       });
       if (!res.ok) {
-        setToast(`Approval failed (${res.status}): ${await res.text()}`);
+        setError(`Approve failed (${res.status}): ${await res.text()}`);
         return;
       }
-      setItems((prev) =>
-        prev.map((x) =>
-          x.topic_id === item.topic_id
-            ? {
-                ...x,
-                overall_status: "approved",
-                note: x.note ? { ...x.note, status: "approved" } : null,
-                quizzes: x.quizzes.map((q) => ({ ...q, status: "approved" })),
-              }
-            : x
-        )
-      );
-      setToast(`Approved & published "${item.topic_name}".`);
+      setNotice("Topic approved and published to all student accounts.");
+      await loadAllAdminData();
     } finally {
-      setBusyId(null);
+      setBusyKey("");
+    }
+  }
+
+  async function dismissReport(reportId: string) {
+    setBusyKey(`report-${reportId}`);
+    setNotice("");
+    setError("");
+    try {
+      const res = await api(`/admin/reports/${reportId}`, { method: "DELETE" });
+      if (!res.ok) {
+        setError(`Failed to dismiss report (${res.status}): ${await res.text()}`);
+        return;
+      }
+      setReports((prev) => prev.filter((r) => r.id !== reportId));
+      setNotice("Dismissed tutor report.");
+    } finally {
+      setBusyKey("");
+    }
+  }
+
+  async function deleteCacheEntry(cacheId: string) {
+    setBusyKey(`cache-${cacheId}`);
+    setNotice("");
+    setError("");
+    try {
+      const res = await api(`/admin/cache/${cacheId}`, { method: "DELETE" });
+      if (!res.ok) {
+        setError(`Failed to delete cache entry (${res.status}): ${await res.text()}`);
+        return;
+      }
+      setCacheEntries((prev) => prev.filter((c) => c.id !== cacheId));
+      setNotice("Deleted semantic cache entry.");
+    } finally {
+      setBusyKey("");
     }
   }
 
   const draftCount = items.filter((i) => i.overall_status === "draft").length;
   const approvedCount = items.filter((i) => i.overall_status === "approved").length;
-  const visibleItems =
-    filter === "draft" ? items.filter((i) => i.overall_status === "draft") : items;
+
+  const filteredItems = items.filter((item) => {
+    if (statusFilter === "all") return true;
+    return item.overall_status === statusFilter;
+  });
+
+  const qSearch = cacheSearch.trim().toLowerCase();
+  const filteredCache = cacheEntries.filter((entry) => {
+    if (!qSearch) return true;
+    return (
+      entry.question_text.toLowerCase().includes(qSearch) ||
+      entry.answer_text.toLowerCase().includes(qSearch) ||
+      entry.topic_name.toLowerCase().includes(qSearch)
+    );
+  });
 
   return (
     <main className="min-h-screen bg-[#090611] text-zinc-100 p-6 md:p-10">
       <div className="max-w-5xl mx-auto space-y-6">
-        <header className="flex flex-wrap items-center justify-between gap-4">
+        <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold text-purple-200">
-              skillbuild · Admin Review Queue
+            <h1 className="text-2xl font-semibold text-amber-200">
+              skillbuild · Admin Console
             </h1>
             <p className="text-sm text-zinc-400">
-              Verify AI-seeded R23 notes &amp; MCQs before publishing to students
+              Approve R23 syllabus content, review flagged tutor answers &amp; manage semantic cache
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2">
             <button
-              onClick={() => router.push("/dashboard")}
-              className="rounded-lg border border-purple-500/30 px-3.5 py-2 text-xs text-purple-200 hover:bg-purple-500/10"
+              onClick={loadAllAdminData}
+              disabled={loading}
+              className="rounded-lg border border-purple-500/30 px-3 py-1.5 text-xs text-purple-200 hover:bg-purple-500/10 disabled:opacity-50"
             >
-              Dashboard
+              {loading ? "Refreshing..." : "Refresh"}
             </button>
             <button
-              onClick={loadReview}
-              className="rounded-lg border border-purple-500/30 px-3.5 py-2 text-xs text-zinc-200 hover:bg-purple-500/10"
+              onClick={() => router.push("/dashboard")}
+              className="rounded-lg border border-purple-500/30 px-3.5 py-1.5 text-xs text-zinc-200 hover:bg-purple-500/10"
             >
-              Refresh
+              ← Dashboard
             </button>
           </div>
         </header>
 
-        <div className="grid grid-cols-3 gap-4">
-          <div className="rounded-xl border border-purple-500/25 bg-[#120c22] p-4">
-            <div className="text-xs text-zinc-400">Total Topics</div>
-            <div className="text-2xl font-bold mt-1">{items.length}</div>
+        {forbidden ? (
+          <div className="rounded-2xl border border-red-500/30 bg-red-950/25 p-6 space-y-3">
+            <h2 className="text-base font-semibold text-red-200">Access Restricted (403)</h2>
+            <p className="text-xs text-zinc-300">
+              This console requires an <span className="font-mono text-amber-300">admin</span> or{" "}
+              <span className="font-mono text-amber-300">reviewer</span> role.
+            </p>
           </div>
-          <div className="rounded-xl border border-amber-500/30 bg-[#1a130b] p-4">
-            <div className="text-xs text-amber-300">Drafts Pending Review</div>
-            <div className="text-2xl font-bold text-amber-200 mt-1">{draftCount}</div>
-          </div>
-          <div className="rounded-xl border border-emerald-500/30 bg-[#0b1a14] p-4">
-            <div className="text-xs text-emerald-300">Approved &amp; Live</div>
-            <div className="text-2xl font-bold text-emerald-200 mt-1">{approvedCount}</div>
-          </div>
-        </div>
+        ) : (
+          <>
+            {/* Top Summary Metrics */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div className="rounded-xl border border-amber-500/30 bg-[#120c22] p-4">
+                <p className="text-xs text-zinc-400">Drafts Pending Review</p>
+                <p className="text-2xl font-semibold text-amber-200">{draftCount}</p>
+              </div>
+              <div className="rounded-xl border border-emerald-500/30 bg-[#120c22] p-4">
+                <p className="text-xs text-zinc-400">Approved Topics</p>
+                <p className="text-2xl font-semibold text-emerald-200">
+                  {approvedCount}/{items.length}
+                </p>
+              </div>
+              <div className="rounded-xl border border-purple-500/30 bg-[#120c22] p-4">
+                <p className="text-xs text-zinc-400">Open Tutor Reports</p>
+                <p className="text-2xl font-semibold text-purple-200">{reports.length}</p>
+              </div>
+              <div className="rounded-xl border border-purple-500/30 bg-[#120c22] p-4">
+                <p className="text-xs text-zinc-400">Semantic Cache Entries</p>
+                <p className="text-2xl font-semibold text-purple-200">{cacheEntries.length}</p>
+              </div>
+            </div>
 
-        <div className="flex items-center justify-between">
-          <div className="flex gap-2">
-            <button
-              onClick={() => setFilter("draft")}
-              className={`rounded-lg px-3.5 py-1.5 text-xs font-medium ${
-                filter === "draft"
-                  ? "bg-purple-600 text-white"
-                  : "border border-purple-500/30 text-zinc-300"
-              }`}
-            >
-              Drafts ({draftCount})
-            </button>
-            <button
-              onClick={() => setFilter("all")}
-              className={`rounded-lg px-3.5 py-1.5 text-xs font-medium ${
-                filter === "all"
-                  ? "bg-purple-600 text-white"
-                  : "border border-purple-500/30 text-zinc-300"
-              }`}
-            >
-              All Topics ({items.length})
-            </button>
-          </div>
-          {toast && <span className="text-xs text-purple-300">{toast}</span>}
-        </div>
-
-        {loading && <p className="text-sm text-zinc-400">Loading review queue...</p>}
-        {error && (
-          <div className="rounded-xl border border-red-500/40 bg-red-950/40 p-4 text-sm text-red-200">
-            {error}
-          </div>
-        )}
-
-        {!loading && !error && visibleItems.length === 0 && (
-          <div className="rounded-xl border border-emerald-500/30 bg-[#0b1a14] p-6 text-sm text-emerald-200">
-            All topics are approved and live! Switch to &ldquo;All Topics&rdquo; to edit any published topic.
-          </div>
-        )}
-
-        <div className="space-y-4">
-          {visibleItems.map((item) => {
-            const isOpen = expandedId === item.topic_id;
-            return (
-              <section
-                key={item.topic_id}
-                className="rounded-2xl border border-purple-500/25 bg-[#120c22] overflow-hidden"
+            {/* Section Tabs */}
+            <div className="flex flex-wrap gap-2 border-b border-purple-500/20 pb-3">
+              <button
+                onClick={() => setTab("content")}
+                className={`rounded-lg px-3.5 py-2 text-xs font-medium transition ${
+                  tab === "content"
+                    ? "bg-purple-600 text-white"
+                    : "border border-purple-500/25 text-zinc-300 hover:bg-purple-500/10"
+                }`}
               >
-                <div className="p-4 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2 text-xs text-purple-300">
-                      <span className="font-mono">{item.subject_code}</span>
-                      <span>·</span>
-                      <span>{item.unit_title}</span>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
-                          item.overall_status === "approved"
-                            ? "bg-emerald-500/20 text-emerald-300"
-                            : "bg-amber-500/20 text-amber-300"
-                        }`}
-                      >
-                        {item.overall_status}
-                      </span>
-                    </div>
-                    <h2 className="text-base font-semibold text-zinc-100 mt-1">
-                      {item.topic_name}
-                    </h2>
-                  </div>
+                Content Review ({draftCount} pending)
+              </button>
+              <button
+                onClick={() => setTab("reports")}
+                className={`rounded-lg px-3.5 py-2 text-xs font-medium transition ${
+                  tab === "reports"
+                    ? "bg-purple-600 text-white"
+                    : "border border-purple-500/25 text-zinc-300 hover:bg-purple-500/10"
+                }`}
+              >
+                Tutor Reports ({reports.length})
+              </button>
+              <button
+                onClick={() => setTab("cache")}
+                className={`rounded-lg px-3.5 py-2 text-xs font-medium transition ${
+                  tab === "cache"
+                    ? "bg-purple-600 text-white"
+                    : "border border-purple-500/25 text-zinc-300 hover:bg-purple-500/10"
+                }`}
+              >
+                Semantic Cache ({cacheEntries.length})
+              </button>
+            </div>
 
-                  <div className="flex items-center gap-2">
+            {error && (
+              <div className="rounded-xl border border-red-500/30 bg-red-950/30 p-3.5 text-xs text-red-200 break-words">
+                {error}
+              </div>
+            )}
+            {notice && (
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/30 p-3.5 text-xs text-emerald-200">
+                {notice}
+              </div>
+            )}
+
+            {loading ? (
+              <p className="text-xs text-zinc-400">Loading admin data...</p>
+            ) : tab === "content" ? (
+              <div className="space-y-4">
+                <div className="flex gap-2">
+                  {(["all", "draft", "approved"] as const).map((f) => (
                     <button
-                      onClick={() => setExpandedId(isOpen ? null : item.topic_id)}
-                      className="rounded-lg border border-purple-500/30 px-3 py-1.5 text-xs text-purple-200 hover:bg-purple-500/10"
+                      key={f}
+                      onClick={() => setStatusFilter(f)}
+                      className={`rounded-lg px-3 py-1 text-xs capitalize transition ${
+                        statusFilter === f
+                          ? "bg-purple-600/80 text-white"
+                          : "border border-purple-500/25 text-zinc-300 hover:bg-purple-500/10"
+                      }`}
                     >
-                      {isOpen ? "Close" : "Inspect & Edit"}
+                      {f}
                     </button>
-                    {item.overall_status !== "approved" && (
-                      <button
-                        disabled={busyId === `approve-${item.topic_id}`}
-                        onClick={() => approveTopic(item)}
-                        className="rounded-lg bg-purple-600 hover:bg-purple-500 px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-50"
-                      >
-                        {busyId === `approve-${item.topic_id}` ? "Approving..." : "Approve & Publish"}
-                      </button>
-                    )}
-                  </div>
+                  ))}
                 </div>
 
-                {isOpen && (
-                  <div className="border-t border-purple-500/20 p-5 space-y-6 bg-[#0d081a]">
-                    {item.note && (
-                      <div className="space-y-3">
-                        <div className="flex items-center justify-between">
-                          <h3 className="text-sm font-semibold text-purple-200">Study Notes</h3>
-                          <button
-                            disabled={busyId === `note-${item.topic_id}`}
-                            onClick={() => saveNote(item)}
-                            className="rounded-lg border border-purple-500/40 px-3 py-1 text-xs text-purple-200 hover:bg-purple-500/20"
-                          >
-                            {busyId === `note-${item.topic_id}` ? "Saving..." : "Save Note Edits"}
-                          </button>
-                        </div>
+                <div className="space-y-3">
+                  {filteredItems.map((item) => {
+                    const isOpen = expandedTopicId === item.topic_id;
+                    const isApproved = item.overall_status === "approved";
 
-                        <label className="block space-y-1">
-                          <span className="text-xs text-zinc-400">Definition</span>
-                          <textarea
-                            rows={3}
-                            value={item.note.definition}
-                            onChange={(e) =>
-                              updateLocalNote(item.topic_id, { definition: e.target.value })
-                            }
-                            className="w-full rounded-lg border border-purple-500/30 bg-[#090611] p-2.5 text-xs text-zinc-100"
-                          />
-                        </label>
+                    return (
+                      <div
+                        key={item.topic_id}
+                        className="rounded-2xl border border-purple-500/25 bg-[#120c22] p-4 space-y-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="space-y-0.5">
+                            <p className="text-[11px] text-purple-300">
+                              {item.subject_code} · {item.unit_title}
+                            </p>
+                            <p className="text-sm font-medium text-zinc-100">
+                              {item.topic_name}
+                            </p>
+                          </div>
 
-                        <label className="block space-y-1">
-                          <span className="text-xs text-zinc-400">Key Points (one per line)</span>
-                          <textarea
-                            rows={5}
-                            value={(item.note.key_points || []).join("\n")}
-                            onChange={(e) =>
-                              updateLocalNote(item.topic_id, {
-                                key_points: e.target.value.split("\n"),
-                              })
-                            }
-                            className="w-full rounded-lg border border-purple-500/30 bg-[#090611] p-2.5 text-xs text-zinc-100"
-                          />
-                        </label>
-
-                        <label className="block space-y-1">
-                          <span className="text-xs text-zinc-400">Worked Example</span>
-                          <textarea
-                            rows={4}
-                            value={item.note.worked_example || ""}
-                            onChange={(e) =>
-                              updateLocalNote(item.topic_id, { worked_example: e.target.value })
-                            }
-                            className="w-full rounded-lg border border-purple-500/30 bg-[#090611] p-2.5 text-xs text-zinc-100 font-mono"
-                          />
-                        </label>
-                      </div>
-                    )}
-
-                    <div className="space-y-4">
-                      <h3 className="text-sm font-semibold text-purple-200">
-                        Practice MCQs ({item.quizzes.length})
-                      </h3>
-                      {item.quizzes.map((q, qIdx) => (
-                        <div
-                          key={q.id}
-                          className="rounded-xl border border-purple-500/20 bg-[#120c22] p-4 space-y-2.5"
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-medium text-purple-300">
-                              MCQ #{qIdx + 1}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`rounded-full border px-2.5 py-0.5 text-[10px] font-medium ${
+                                isApproved
+                                  ? "border-emerald-500/40 bg-emerald-950/40 text-emerald-200"
+                                  : "border-amber-500/40 bg-amber-950/40 text-amber-200"
+                              }`}
+                            >
+                              {isApproved ? "Approved" : "Draft"}
                             </span>
                             <button
-                              disabled={busyId === `quiz-${q.id}`}
-                              onClick={() => saveQuiz(q)}
-                              className="rounded-lg border border-purple-500/40 px-2.5 py-1 text-xs text-purple-200 hover:bg-purple-500/20"
+                              onClick={() => toggleExpand(item)}
+                              className="rounded-lg border border-purple-500/30 px-3 py-1 text-xs text-purple-200 hover:bg-purple-500/10"
                             >
-                              {busyId === `quiz-${q.id}` ? "Saving..." : "Save MCQ"}
+                              {isOpen ? "Hide Editor" : "Inspect / Edit"}
                             </button>
-                          </div>
-
-                          <input
-                            type="text"
-                            value={q.question}
-                            onChange={(e) =>
-                              updateLocalQuiz(item.topic_id, q.id, { question: e.target.value })
-                            }
-                            className="w-full rounded-lg border border-purple-500/30 bg-[#090611] p-2 text-xs text-zinc-100"
-                          />
-
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                            {(q.options || []).map((opt, oIdx) => (
-                              <div key={oIdx} className="flex items-center gap-2">
-                                <span
-                                  className={`text-xs font-mono ${
-                                    q.correct_index === oIdx
-                                      ? "text-emerald-400 font-bold"
-                                      : "text-zinc-400"
-                                  }`}
-                                >
-                                  {String.fromCharCode(65 + oIdx)}.
-                                </span>
-                                <input
-                                  type="text"
-                                  value={opt}
-                                  onChange={(e) => {
-                                    const next = [...q.options];
-                                    next[oIdx] = e.target.value;
-                                    updateLocalQuiz(item.topic_id, q.id, { options: next });
-                                  }}
-                                  className="w-full rounded-lg border border-purple-500/25 bg-[#090611] p-1.5 text-xs text-zinc-100"
-                                />
-                              </div>
-                            ))}
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-3 pt-1">
-                            <label className="flex items-center gap-2 text-xs text-zinc-300">
-                              Correct Option:
-                              <select
-                                value={q.correct_index}
-                                onChange={(e) =>
-                                  updateLocalQuiz(item.topic_id, q.id, {
-                                    correct_index: Number(e.target.value),
-                                  })
-                                }
-                                className="rounded-md border border-purple-500/30 bg-[#090611] px-2 py-1 text-xs text-emerald-300"
+                            {!isApproved && (
+                              <button
+                                disabled={busyKey === `approve-${item.topic_id}`}
+                                onClick={() => approveTopic(item.topic_id)}
+                                className="rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 px-3 py-1 text-xs font-medium text-white"
                               >
-                                <option value={0}>A</option>
-                                <option value={1}>B</option>
-                                <option value={2}>C</option>
-                                <option value={3}>D</option>
-                              </select>
-                            </label>
-                            <input
-                              type="text"
-                              placeholder="Explanation"
-                              value={q.explanation}
-                              onChange={(e) =>
-                                updateLocalQuiz(item.topic_id, q.id, {
-                                  explanation: e.target.value,
-                                })
-                              }
-                              className="flex-1 min-w-[220px] rounded-lg border border-purple-500/25 bg-[#090611] p-1.5 text-xs text-zinc-200"
-                            />
+                                {busyKey === `approve-${item.topic_id}`
+                                  ? "Approving..."
+                                  : "Approve Topic"}
+                              </button>
+                            )}
                           </div>
                         </div>
-                      ))}
-                    </div>
+
+                        {isOpen && (
+                          <div className="pt-3 border-t border-purple-500/20 space-y-5">
+                            {/* Note Editor */}
+                            <div className="rounded-xl border border-purple-500/20 bg-[#0d0819] p-4 space-y-3">
+                              <div className="flex items-center justify-between">
+                                <h3 className="text-xs font-semibold text-purple-200">
+                                  Study Note
+                                </h3>
+                                <select
+                                  value={noteDraft.exam_priority}
+                                  onChange={(e) =>
+                                    setNoteDraft((d) => ({
+                                      ...d,
+                                      exam_priority: e.target.value,
+                                    }))
+                                  }
+                                  className="rounded-md border border-purple-500/30 bg-[#090611] px-2 py-1 text-xs text-zinc-200"
+                                >
+                                  <option value="High">High Priority</option>
+                                  <option value="Medium">Medium Priority</option>
+                                  <option value="Low">Low Priority</option>
+                                </select>
+                              </div>
+
+                              <textarea
+                                rows={3}
+                                value={noteDraft.definition}
+                                onChange={(e) =>
+                                  setNoteDraft((d) => ({ ...d, definition: e.target.value }))
+                                }
+                                placeholder="Definition"
+                                className="w-full rounded-lg border border-purple-500/25 bg-[#090611] p-2.5 text-xs text-zinc-100"
+                              />
+                              <textarea
+                                rows={4}
+                                value={noteDraft.keyPointsText}
+                                onChange={(e) =>
+                                  setNoteDraft((d) => ({
+                                    ...d,
+                                    keyPointsText: e.target.value,
+                                  }))
+                                }
+                                placeholder="Key points (one per line)"
+                                className="w-full rounded-lg border border-purple-500/25 bg-[#090611] p-2.5 text-xs text-zinc-100"
+                              />
+                              <textarea
+                                rows={3}
+                                value={noteDraft.worked_example}
+                                onChange={(e) =>
+                                  setNoteDraft((d) => ({
+                                    ...d,
+                                    worked_example: e.target.value,
+                                  }))
+                                }
+                                placeholder="Worked example (optional)"
+                                className="w-full rounded-lg border border-purple-500/25 bg-[#090611] p-2.5 text-xs text-zinc-100"
+                              />
+
+                              <div className="flex gap-2">
+                                <button
+                                  disabled={busyKey === `note-${item.topic_id}`}
+                                  onClick={() => saveNote(item.topic_id)}
+                                  className="rounded-lg bg-purple-600 hover:bg-purple-500 disabled:opacity-50 px-3.5 py-1.5 text-xs font-medium text-white"
+                                >
+                                  {busyKey === `note-${item.topic_id}`
+                                    ? "Saving..."
+                                    : "Save Note"}
+                                </button>
+                                <button
+                                  disabled={busyKey === `approve-${item.topic_id}`}
+                                  onClick={() => approveTopic(item.topic_id)}
+                                  className="rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 px-3.5 py-1.5 text-xs font-medium text-white"
+                                >
+                                  Approve Topic
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Quiz Editors */}
+                            {item.quizzes.length > 0 && (
+                              <div className="space-y-3">
+                                <h3 className="text-xs font-semibold text-purple-200">
+                                  Practice MCQs ({item.quizzes.length})
+                                </h3>
+                                {item.quizzes.map((q, qIdx) => {
+                                  const qd = quizDrafts[q.id] ?? q;
+                                  return (
+                                    <div
+                                      key={q.id}
+                                      className="rounded-xl border border-purple-500/20 bg-[#0d0819] p-3.5 space-y-2.5"
+                                    >
+                                      <p className="text-[11px] text-zinc-400">
+                                        Question #{qIdx + 1}
+                                      </p>
+                                      <input
+                                        type="text"
+                                        value={qd.question}
+                                        onChange={(e) =>
+                                          setQuizDrafts((prev) => ({
+                                            ...prev,
+                                            [q.id]: { ...qd, question: e.target.value },
+                                          }))
+                                        }
+                                        className="w-full rounded-lg border border-purple-500/25 bg-[#090611] px-2.5 py-1.5 text-xs text-zinc-100"
+                                      />
+                                      <div className="grid sm:grid-cols-2 gap-2">
+                                        {qd.options.map((opt, optIdx) => (
+                                          <input
+                                            key={optIdx}
+                                            type="text"
+                                            value={opt}
+                                            onChange={(e) => {
+                                              const nextOpts = [...qd.options];
+                                              nextOpts[optIdx] = e.target.value;
+                                              setQuizDrafts((prev) => ({
+                                                ...prev,
+                                                [q.id]: { ...qd, options: nextOpts },
+                                              }));
+                                            }}
+                                            className="rounded-lg border border-purple-500/20 bg-[#090611] px-2.5 py-1.5 text-xs text-zinc-200"
+                                          />
+                                        ))}
+                                      </div>
+                                      <div className="flex flex-wrap items-center gap-3">
+                                        <label className="text-[11px] text-zinc-400">
+                                          Correct Option:
+                                          <select
+                                            value={qd.correct_index}
+                                            onChange={(e) =>
+                                              setQuizDrafts((prev) => ({
+                                                ...prev,
+                                                [q.id]: {
+                                                  ...qd,
+                                                  correct_index: Number(e.target.value),
+                                                },
+                                              }))
+                                            }
+                                            className="ml-2 rounded-md border border-purple-500/30 bg-[#090611] px-2 py-1 text-xs text-zinc-100"
+                                          >
+                                            <option value={0}>Option A (0)</option>
+                                            <option value={1}>Option B (1)</option>
+                                            <option value={2}>Option C (2)</option>
+                                            <option value={3}>Option D (3)</option>
+                                          </select>
+                                        </label>
+                                        <button
+                                          disabled={busyKey === `quiz-${q.id}`}
+                                          onClick={() => saveQuiz(q.id)}
+                                          className="rounded-lg bg-purple-600 hover:bg-purple-500 disabled:opacity-50 px-3 py-1 text-xs font-medium text-white"
+                                        >
+                                          {busyKey === `quiz-${q.id}`
+                                            ? "Saving..."
+                                            : "Save MCQ"}
+                                        </button>
+                                      </div>
+                                      <input
+                                        type="text"
+                                        value={qd.explanation ?? ""}
+                                        onChange={(e) =>
+                                          setQuizDrafts((prev) => ({
+                                            ...prev,
+                                            [q.id]: { ...qd, explanation: e.target.value },
+                                          }))
+                                        }
+                                        placeholder="Explanation"
+                                        className="w-full rounded-lg border border-purple-500/20 bg-[#090611] px-2.5 py-1.5 text-xs text-zinc-300"
+                                      />
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : tab === "reports" ? (
+              <div className="space-y-3">
+                {reports.length === 0 ? (
+                  <div className="rounded-2xl border border-purple-500/20 bg-[#120c22] p-6 text-xs text-zinc-400">
+                    No open tutor reports. Whenever a student clicks{" "}
+                    <span className="text-amber-300">Report issue</span> in Ask AI Tutor, it will appear here.
                   </div>
+                ) : (
+                  reports.map((rep) => (
+                    <div
+                      key={rep.id}
+                      className="rounded-2xl border border-amber-500/30 bg-[#120c22] p-4 space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-semibold text-amber-200">
+                            {rep.topic_name}
+                          </p>
+                          <p className="text-[11px] text-zinc-400">
+                            {rep.created_at
+                              ? new Date(rep.created_at).toLocaleString()
+                              : ""}
+                            {rep.model ? ` · ${rep.model}` : ""}
+                            {rep.mode ? ` · ${rep.mode}` : ""}
+                          </p>
+                        </div>
+                        <button
+                          disabled={busyKey === `report-${rep.id}`}
+                          onClick={() => dismissReport(rep.id)}
+                          className="rounded-lg border border-red-500/35 px-3 py-1.5 text-xs text-red-200 hover:bg-red-950/40 disabled:opacity-50"
+                        >
+                          {busyKey === `report-${rep.id}` ? "Dismissing..." : "Dismiss Report"}
+                        </button>
+                      </div>
+
+                      <div className="rounded-lg border border-amber-500/25 bg-amber-950/20 p-2.5 text-xs text-amber-100">
+                        <strong>Student Reason:</strong> {rep.reason}
+                      </div>
+
+                      {rep.message_content && (
+                        <div className="rounded-lg border border-purple-500/20 bg-[#0d0819] p-3 text-xs text-zinc-300 max-h-48 overflow-y-auto whitespace-pre-wrap">
+                          {rep.message_content}
+                        </div>
+                      )}
+                    </div>
+                  ))
                 )}
-              </section>
-            );
-          })}
-        </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <input
+                  type="text"
+                  value={cacheSearch}
+                  onChange={(e) => setCacheSearch(e.target.value)}
+                  placeholder="Filter cached Q&A by topic, question, or answer..."
+                  className="w-full rounded-xl border border-purple-500/30 bg-[#120c22] px-3.5 py-2.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-purple-400 focus:outline-none"
+                />
+
+                {filteredCache.length === 0 ? (
+                  <div className="rounded-2xl border border-purple-500/20 bg-[#120c22] p-6 text-xs text-zinc-400">
+                    No semantic cache entries match this filter.
+                  </div>
+                ) : (
+                  filteredCache.map((entry) => (
+                    <div
+                      key={entry.id}
+                      className="rounded-2xl border border-purple-500/25 bg-[#120c22] p-4 space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="space-y-0.5">
+                          <p className="text-xs font-medium text-purple-200">
+                            {entry.topic_name}
+                            {entry.mode ? ` · ${entry.mode}` : ""}
+                          </p>
+                          <p className="text-[11px] text-zinc-400">
+                            {entry.model || entry.provider || "cached"}
+                            {entry.hit_count !== null && entry.hit_count !== undefined
+                              ? ` · ${entry.hit_count} hits`
+                              : ""}
+                            {entry.created_at
+                              ? ` · ${new Date(entry.created_at).toLocaleString()}`
+                              : ""}
+                          </p>
+                        </div>
+                        <button
+                          disabled={busyKey === `cache-${entry.id}`}
+                          onClick={() => deleteCacheEntry(entry.id)}
+                          className="rounded-lg border border-red-500/35 px-3 py-1.5 text-xs text-red-200 hover:bg-red-950/40 disabled:opacity-50"
+                        >
+                          {busyKey === `cache-${entry.id}` ? "Deleting..." : "Delete Entry"}
+                        </button>
+                      </div>
+
+                      <p className="text-xs font-medium text-zinc-100">
+                        Q: {entry.question_text}
+                      </p>
+                      <div className="rounded-lg border border-purple-500/15 bg-[#0d0819] p-2.5 text-xs text-zinc-300 max-h-40 overflow-y-auto whitespace-pre-wrap">
+                        {entry.answer_text}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </>
+        )}
       </div>
     </main>
   );
