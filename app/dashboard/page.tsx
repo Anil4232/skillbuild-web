@@ -762,33 +762,35 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* Topic Study Drawer */}
+      {/* Full-Screen Topic Study View */}
       {selectedTopic && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm">
-          <div className="w-full max-w-xl h-full bg-[#120c22] border-l border-purple-500/30 p-5 md:p-6 flex flex-col justify-between overflow-y-auto">
-            <div className="space-y-4">
-              <div className="flex items-start justify-between gap-4">
-                <div>
+        <div className="fixed inset-0 z-50 bg-[#090611] overflow-y-auto">
+          <div className="w-full min-h-full p-5 md:p-8 flex flex-col justify-between">
+            <div className="w-full max-w-5xl mx-auto space-y-5">
+              <div className="flex items-start gap-3">
+                <button
+                  onClick={() => setSelectedTopic(null)}
+                  aria-label="Back to dashboard"
+                  className="mt-0.5 inline-flex items-center gap-1.5 rounded-lg border border-purple-500/30 bg-[#120c22] px-3 py-1.5 text-xs font-medium text-purple-200 hover:bg-purple-500/15 transition shrink-0"
+                >
+                  <span aria-hidden="true">←</span>
+                  <span>Back</span>
+                </button>
+                <div className="min-w-0">
                   <p className="text-xs text-purple-300">
                     {selectedTopic.subject.name ?? selectedTopic.subject.title}
                     {selectedTopic.subject.code ? ` (${selectedTopic.subject.code})` : ""}
                   </p>
-                  <h3 className="text-lg font-semibold text-zinc-100 mt-1">
+                  <h3 className="text-xl font-semibold text-zinc-100 mt-0.5">
                     {selectedTopic.topic.title ?? selectedTopic.topic.name}
                   </h3>
-                  <p className="text-xs text-zinc-400 mt-1">
+                  <p className="text-xs text-zinc-400 mt-0.5">
                     {selectedTopic.unit.number ?? selectedTopic.unit.unit_number
                       ? `Unit ${selectedTopic.unit.number ?? selectedTopic.unit.unit_number}: `
                       : ""}
                     {selectedTopic.unit.title ?? selectedTopic.unit.name}
                   </p>
                 </div>
-                <button
-                  onClick={() => setSelectedTopic(null)}
-                  className="rounded-lg border border-purple-500/30 px-2.5 py-1 text-xs text-zinc-300 hover:bg-purple-500/10"
-                >
-                  Close
-                </button>
               </div>
 
               <div className="flex flex-wrap gap-2 border-b border-purple-500/20 pb-3">
@@ -995,7 +997,7 @@ export default function DashboardPage() {
               )}
             </div>
 
-            <div className="pt-4 border-t border-purple-500/20 mt-5 space-y-2">
+            <div className="w-full max-w-5xl mx-auto pt-4 border-t border-purple-500/20 mt-6 space-y-2">
               <button
                 disabled={savingProgress}
                 onClick={() =>

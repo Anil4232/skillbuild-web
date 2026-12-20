@@ -385,7 +385,7 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
       </div>
 
       {/* Chat Thread */}
-      <div className="rounded-xl border border-purple-500/20 bg-[#0d0819] p-3 min-h-[250px] max-h-[370px] overflow-y-auto space-y-3">
+      <div className="rounded-xl border border-purple-500/20 bg-[#0d0819] p-3 min-h-[320px] max-h-[55vh] overflow-y-auto space-y-3">
         {loadingHistory ? (
           <p className="text-xs text-zinc-400">Loading previous doubts...</p>
         ) : messages.length === 0 ? (
