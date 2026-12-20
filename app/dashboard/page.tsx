@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, supabase } from "@/lib/api";
 import TutorTab from "@/components/TutorTab";
@@ -9,9 +9,21 @@ import ExamGraderTab from "@/components/ExamGraderTab";
 type Row = Record<string, any>;
 
 type CatalogData = {
+  semester?: number;
+  total_semester_subjects?: number;
+  hidden_count?: number;
   subjects: Row[];
   units: Row[];
   topics: Row[];
+};
+
+type SubjectPrefItem = {
+  id: string;
+  code?: string;
+  name?: string;
+  title?: string;
+  category?: string;
+  selected: boolean;
 };
 
 type SelectedTopic = {
@@ -52,6 +64,14 @@ function isWeakTopic(prog?: ProgressRecord): boolean {
   return (prog.quiz_score ?? 0) / prog.quiz_total < 0.7;
 }
 
+function categoryBadgeStyle(category?: string): string {
+  const c = (category || "Theory").toLowerCase();
+  if (c === "lab") return "border-emerald-500/35 bg-emerald-950/40 text-emerald-200";
+  if (c === "skill") return "border-sky-500/35 bg-sky-950/40 text-sky-200";
+  if (c === "course") return "border-amber-500/35 bg-amber-950/40 text-amber-200";
+  return "border-purple-500/35 bg-purple-950/40 text-purple-200";
+}
+
 export default function DashboardPage() {
   const router = useRouter();
   const [data, setData] = useState<CatalogData | null>(null);
@@ -70,6 +90,34 @@ export default function DashboardPage() {
   const [savingProgress, setSavingProgress] = useState(false);
   const [progressMessage, setProgressMessage] = useState("");
 
+  // Manage Subjects Modal state (Option B: auto-loaded semester subjects, toggleable per user)
+  const [showSubjectModal, setShowSubjectModal] = useState(false);
+  const [subjectPrefs, setSubjectPrefs] = useState<SubjectPrefItem[]>([]);
+  const [loadingPrefs, setLoadingPrefs] = useState(false);
+  const [savingPrefs, setSavingPrefs] = useState(false);
+  const [prefsError, setPrefsError] = useState("");
+
+  const loadCatalog = useCallback(async () => {
+    const catalogRes = await api("/catalog");
+    if (!catalogRes.ok) {
+      setError(`Error ${catalogRes.status}: ${await catalogRes.text()}`);
+      return;
+    }
+    const json: CatalogData = await catalogRes.json();
+    setData(json);
+    setSelectedSubjectId((prev) => {
+      if (
+        prev &&
+        json.subjects.some((s, idx) => String(s.id ?? s.code ?? idx) === prev)
+      ) {
+        return prev;
+      }
+      return json.subjects.length > 0
+        ? String(json.subjects[0].id ?? json.subjects[0].code ?? "0")
+        : null;
+    });
+  }, []);
+
   useEffect(() => {
     async function load() {
       const { data: sessionData } = await supabase.auth.getSession();
@@ -78,26 +126,16 @@ export default function DashboardPage() {
         return;
       }
 
-      const [catalogRes, progressRes, profileRes] = await Promise.all([
-        api("/catalog"),
+      const [progressRes, profileRes] = await Promise.all([
         api("/me/progress"),
         api("/me/profile"),
+        loadCatalog(),
       ]);
 
       if (profileRes.ok) {
         const profJson = await profileRes.json();
         const role = profJson?.profile?.role;
         setIsAdmin(role === "admin" || role === "reviewer");
-      }
-
-      if (!catalogRes.ok) {
-        setError(`Error ${catalogRes.status}: ${await catalogRes.text()}`);
-        return;
-      }
-      const json: CatalogData = await catalogRes.json();
-      setData(json);
-      if (json.subjects.length > 0) {
-        setSelectedSubjectId(String(json.subjects[0].id ?? json.subjects[0].code ?? "0"));
       }
 
       if (progressRes.ok) {
@@ -110,7 +148,66 @@ export default function DashboardPage() {
       }
     }
     load();
-  }, [router]);
+  }, [router, loadCatalog]);
+
+  async function openManageSubjects() {
+    setShowSubjectModal(true);
+    setLoadingPrefs(true);
+    setPrefsError("");
+    try {
+      const res = await api("/me/subjects");
+      if (!res.ok) {
+        setPrefsError(`Failed to load subjects (${res.status}): ${await res.text()}`);
+        return;
+      }
+      const json = await res.json();
+      setSubjectPrefs(json.subjects ?? []);
+    } catch (e) {
+      setPrefsError(e instanceof Error ? e.message : "Failed to load subjects");
+    } finally {
+      setLoadingPrefs(false);
+    }
+  }
+
+  function toggleSubjectPref(subjectId: string) {
+    setSubjectPrefs((prev) =>
+      prev.map((s) => (s.id === subjectId ? { ...s, selected: !s.selected } : s))
+    );
+  }
+
+  async function saveSubjectPrefs() {
+    const selectedIds = subjectPrefs.filter((s) => s.selected).map((s) => s.id);
+    if (selectedIds.length === 0) {
+      setPrefsError("Please keep at least one subject selected.");
+      return;
+    }
+
+    setSavingPrefs(true);
+    setPrefsError("");
+    try {
+      const res = await api("/me/subjects", {
+        method: "PUT",
+        body: JSON.stringify({ selected_subject_ids: selectedIds }),
+      });
+      if (!res.ok) {
+        let detail = `Failed to save (${res.status})`;
+        try {
+          const body = await res.json();
+          if (body?.detail) detail = String(body.detail);
+        } catch {
+          detail = await res.text();
+        }
+        setPrefsError(detail);
+        return;
+      }
+      await loadCatalog();
+      setShowSubjectModal(false);
+    } catch (e) {
+      setPrefsError(e instanceof Error ? e.message : "Failed to save subject preferences");
+    } finally {
+      setSavingPrefs(false);
+    }
+  }
 
   async function openTopic(item: SelectedTopic) {
     setSelectedTopic(item);
@@ -187,11 +284,17 @@ export default function DashboardPage() {
   function getUnitsForSubject(subj: Row): Row[] {
     if (!data) return [];
     const key = subj.id ?? subj.code;
-    return data.units.filter(
-      (u) =>
-        (u.subject_id !== undefined && u.subject_id === key) ||
-        (u.subject_code !== undefined && u.subject_code === subj.code)
-    );
+    return data.units
+      .filter(
+        (u) =>
+          (u.subject_id !== undefined && u.subject_id === key) ||
+          (u.subject_code !== undefined && u.subject_code === subj.code)
+      )
+      .sort(
+        (a, b) =>
+          Number(a.number ?? a.unit_number ?? 99) -
+          Number(b.number ?? b.unit_number ?? 99)
+      );
   }
 
   function getTopicsForUnit(unit: Row): Row[] {
@@ -249,6 +352,7 @@ export default function DashboardPage() {
     : undefined;
   const isSelectedCompleted = Boolean(selectedProgress?.completed);
   const answeredInDrawer = Object.keys(answers).length;
+  const totalSemSubjects = data?.total_semester_subjects ?? data?.subjects.length ?? 0;
 
   return (
     <main className="min-h-screen bg-[#090611] text-zinc-100 p-6 md:p-10">
@@ -256,10 +360,10 @@ export default function DashboardPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-semibold text-purple-200">
-              skillbuild · R23 Catalog
+              skillbuild · R23 Sem {data?.semester ?? 4} Catalog
             </h1>
             <p className="text-sm text-zinc-400">
-              Click any topic to open study notes, practice quiz &amp; AI tutor
+              Click any topic to open study notes, practice quiz, AI tutor &amp; exam grader
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -278,10 +382,10 @@ export default function DashboardPage() {
               Mock Tests
             </button>
             <button
-              onClick={() => router.push("/pdfs")}
+              onClick={() => router.push("/files")}
               className="rounded-lg border border-purple-500/30 px-3 py-1.5 text-xs text-purple-200 hover:bg-purple-500/10"
             >
-              My PDFs
+              My Files
             </button>
             <button
               onClick={() => router.push("/settings")}
@@ -312,9 +416,14 @@ export default function DashboardPage() {
           <div className="space-y-6">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <div className="rounded-xl border border-purple-500/30 bg-[#120c22] p-4">
-                <p className="text-xs text-zinc-400">Subjects</p>
+                <p className="text-xs text-zinc-400">My Subjects</p>
                 <p className="text-2xl font-semibold text-purple-200">
                   {data.subjects.length}
+                  {totalSemSubjects > data.subjects.length && (
+                    <span className="text-xs font-normal text-zinc-400 ml-1">
+                      / {totalSemSubjects}
+                    </span>
+                  )}
                 </p>
               </div>
               <div className="rounded-xl border border-purple-500/30 bg-[#120c22] p-4">
@@ -376,44 +485,73 @@ export default function DashboardPage() {
               </div>
             )}
 
-            <div className="grid md:grid-cols-2 gap-3">
-              {data.subjects.map((subj, idx) => {
-                const sid = String(subj.id ?? subj.code ?? idx);
-                const isSelected = sid === selectedSubjectId;
-                const sp = getSubjectProgress(subj);
-                const pct = sp.total > 0 ? Math.round((sp.done / sp.total) * 100) : 0;
-                return (
-                  <button
-                    key={sid}
-                    onClick={() => setSelectedSubjectId(sid)}
-                    className={`text-left rounded-xl border p-4 space-y-2.5 transition ${
-                      isSelected
-                        ? "border-purple-400 bg-purple-950/40"
-                        : "border-purple-500/20 bg-[#120c22] hover:border-purple-500/40"
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="font-medium text-zinc-100">
-                          {subj.name ?? subj.title ?? subj.code}
-                        </p>
-                        {subj.code && (
-                          <p className="text-xs text-purple-300 mt-0.5">{subj.code}</p>
-                        )}
+            {/* Subjects Header + Manage Subjects Picker */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-medium text-zinc-300">
+                  Semester {data.semester ?? 4} Subjects ({data.subjects.length} of{" "}
+                  {totalSemSubjects} shown)
+                </p>
+                <button
+                  onClick={openManageSubjects}
+                  className="rounded-lg border border-purple-400/40 bg-purple-950/40 px-3 py-1.5 text-xs font-medium text-purple-200 hover:bg-purple-900/40 transition"
+                >
+                  Manage Subjects
+                </button>
+              </div>
+
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {data.subjects.map((subj, idx) => {
+                  const sid = String(subj.id ?? subj.code ?? idx);
+                  const isSelected = sid === selectedSubjectId;
+                  const sp = getSubjectProgress(subj);
+                  const pct = sp.total > 0 ? Math.round((sp.done / sp.total) * 100) : 0;
+                  return (
+                    <button
+                      key={sid}
+                      onClick={() => setSelectedSubjectId(sid)}
+                      className={`text-left rounded-xl border p-4 space-y-2.5 transition ${
+                        isSelected
+                          ? "border-purple-400 bg-purple-950/40"
+                          : "border-purple-500/20 bg-[#120c22] hover:border-purple-500/40"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-medium text-sm text-zinc-100 leading-snug">
+                            {subj.name ?? subj.title ?? subj.code}
+                          </p>
+                          <div className="flex items-center gap-1.5 mt-1">
+                            {subj.code && (
+                              <span className="text-[11px] font-mono text-purple-300">
+                                {subj.code}
+                              </span>
+                            )}
+                            {subj.category && (
+                              <span
+                                className={`rounded-md border px-1.5 py-0.5 text-[10px] ${categoryBadgeStyle(
+                                  subj.category
+                                )}`}
+                              >
+                                {subj.category}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <span className="text-[11px] font-medium text-emerald-300 shrink-0">
+                          {sp.done}/{sp.total}
+                        </span>
                       </div>
-                      <span className="text-[11px] font-medium text-emerald-300">
-                        {sp.done}/{sp.total} ({pct}%)
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full rounded-full bg-[#090611] overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-purple-500 to-emerald-400 transition-all"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                  </button>
-                );
-              })}
+                      <div className="h-1.5 w-full rounded-full bg-[#090611] overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-purple-500 to-emerald-400 transition-all"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {activeSubject && (
@@ -438,13 +576,14 @@ export default function DashboardPage() {
                   <div className="space-y-3">
                     {activeUnits.map((unit, uIdx) => {
                       const topics = getTopicsForUnit(unit);
+                      const unitNo = unit.number ?? unit.unit_number;
                       return (
                         <div
                           key={unit.id ?? uIdx}
                           className="rounded-xl border border-purple-500/20 bg-[#0d0819] p-4 space-y-2.5"
                         >
                           <p className="font-medium text-zinc-100 text-sm">
-                            {unit.unit_number ? `Unit ${unit.unit_number}: ` : ""}
+                            {unitNo ? `Unit ${unitNo}: ` : ""}
                             {unit.title ?? unit.name ?? JSON.stringify(unit)}
                           </p>
                           {topics.length > 0 && (
@@ -505,6 +644,125 @@ export default function DashboardPage() {
         )}
       </div>
 
+      {/* Manage Subjects Modal */}
+      {showSubjectModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className="w-full max-w-lg rounded-2xl border border-purple-500/35 bg-[#120c22] p-5 space-y-4 max-h-[85vh] flex flex-col">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-purple-200">
+                  Manage Semester {data?.semester ?? 4} Subjects
+                </h2>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  Uncheck subjects you don&apos;t need right now. You can re-enable them anytime.
+                </p>
+              </div>
+              <button
+                onClick={() => setShowSubjectModal(false)}
+                className="rounded-lg border border-purple-500/30 px-2.5 py-1 text-xs text-zinc-300 hover:bg-purple-500/10"
+              >
+                Close
+              </button>
+            </div>
+
+            {!loadingPrefs && subjectPrefs.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSubjectPrefs((prev) =>
+                      prev.map((s) => ({ ...s, selected: true }))
+                    )
+                  }
+                  className="rounded-lg border border-purple-500/30 px-2.5 py-1 text-[11px] text-purple-200 hover:bg-purple-500/10"
+                >
+                  Select All ({subjectPrefs.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSubjectPrefs((prev) =>
+                      prev.map((s) => ({
+                        ...s,
+                        selected: (s.category || "Theory").toLowerCase() === "theory",
+                      }))
+                    )
+                  }
+                  className="rounded-lg border border-purple-500/30 px-2.5 py-1 text-[11px] text-purple-200 hover:bg-purple-500/10"
+                >
+                  Theory Subjects Only
+                </button>
+              </div>
+            )}
+
+            {prefsError && (
+              <div className="rounded-xl border border-red-500/30 bg-red-950/30 p-3 text-xs text-red-200">
+                {prefsError}
+              </div>
+            )}
+
+            <div className="overflow-y-auto space-y-2 pr-1">
+              {loadingPrefs ? (
+                <p className="text-xs text-zinc-400 py-4">Loading subjects...</p>
+              ) : (
+                subjectPrefs.map((subj) => (
+                  <label
+                    key={subj.id}
+                    className={`flex items-center justify-between gap-3 rounded-xl border p-3 cursor-pointer transition ${
+                      subj.selected
+                        ? "border-purple-400/50 bg-purple-950/30"
+                        : "border-purple-500/15 bg-[#0d0819] opacity-75"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={subj.selected}
+                        onChange={() => toggleSubjectPref(subj.id)}
+                        className="accent-purple-500 h-4 w-4 shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-xs font-medium text-zinc-100 truncate">
+                          {subj.name ?? subj.title ?? subj.code}
+                        </p>
+                        {subj.code && (
+                          <p className="text-[11px] font-mono text-purple-300">
+                            {subj.code}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    {subj.category && (
+                      <span
+                        className={`rounded-md border px-2 py-0.5 text-[10px] shrink-0 ${categoryBadgeStyle(
+                          subj.category
+                        )}`}
+                      >
+                        {subj.category}
+                      </span>
+                    )}
+                  </label>
+                ))
+              )}
+            </div>
+
+            <div className="pt-2 border-t border-purple-500/20 flex items-center justify-between gap-3">
+              <span className="text-[11px] text-zinc-400">
+                {subjectPrefs.filter((s) => s.selected).length} selected
+              </span>
+              <button
+                disabled={savingPrefs || loadingPrefs}
+                onClick={saveSubjectPrefs}
+                className="rounded-lg bg-purple-600 hover:bg-purple-500 disabled:opacity-50 px-4 py-2 text-xs font-medium text-white transition"
+              >
+                {savingPrefs ? "Saving..." : "Save Subjects"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Topic Study Drawer */}
       {selectedTopic && (
         <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm">
           <div className="w-full max-w-xl h-full bg-[#120c22] border-l border-purple-500/30 p-5 md:p-6 flex flex-col justify-between overflow-y-auto">
@@ -519,8 +777,8 @@ export default function DashboardPage() {
                     {selectedTopic.topic.title ?? selectedTopic.topic.name}
                   </h3>
                   <p className="text-xs text-zinc-400 mt-1">
-                    {selectedTopic.unit.unit_number
-                      ? `Unit ${selectedTopic.unit.unit_number}: `
+                    {selectedTopic.unit.number ?? selectedTopic.unit.unit_number
+                      ? `Unit ${selectedTopic.unit.number ?? selectedTopic.unit.unit_number}: `
                       : ""}
                     {selectedTopic.unit.title ?? selectedTopic.unit.name}
                   </p>
@@ -632,8 +890,12 @@ export default function DashboardPage() {
                     )}
                   </div>
                 ) : (
-                  <div className="rounded-xl border border-purple-500/20 bg-[#0d0819] p-4 text-xs text-zinc-400">
-                    No approved study notes available for this topic yet.
+                  <div className="rounded-xl border border-purple-500/20 bg-[#0d0819] p-4 text-xs text-zinc-400 space-y-1.5">
+                    <p>No pre-seeded study notes approved for this topic yet.</p>
+                    <p className="text-purple-300">
+                      You can still use <strong>Ask AI Tutor</strong>, <strong>Use My Files</strong>, and{" "}
+                      <strong>Exam Grader</strong> for this topic right now.
+                    </p>
                   </div>
                 )
               )}

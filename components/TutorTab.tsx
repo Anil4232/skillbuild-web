@@ -6,6 +6,8 @@ import { api } from "@/lib/api";
 
 type Citation = {
   filename: string;
+  unit_label?: string;
+  file_type?: string;
   page_number: number;
   similarity?: number;
 };
@@ -22,9 +24,10 @@ type TutorMsg = {
   created_at?: string;
 };
 
-type StudentDoc = {
+type StudentFile = {
   id: string;
   filename: string;
+  file_type?: string;
   page_count: number;
 };
 
@@ -39,6 +42,14 @@ const QUICK_PROMPTS = [
   "Explain this in simple Telugu + English",
   "Give me 1 practice problem with a hint",
 ];
+
+function formatCitationChip(c: Citation): string {
+  const ulabel = c.unit_label || "p.";
+  if (ulabel.toLowerCase() === "image") {
+    return `${c.filename}, Image`;
+  }
+  return `${c.filename}, ${ulabel} ${c.page_number}`;
+}
 
 function renderInline(text: string) {
   const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g);
@@ -146,10 +157,10 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
 
-  // Phase 6: Private RAG PDF state
-  const [docs, setDocs] = useState<StudentDoc[]>([]);
-  const [useMyPdfs, setUseMyPdfs] = useState(false);
-  const [selectedDocId, setSelectedDocId] = useState<string>("all");
+  // Private Multi-Format RAG File state
+  const [files, setFiles] = useState<StudentFile[]>([]);
+  const [useMyFiles, setUseMyFiles] = useState(false);
+  const [selectedFileId, setSelectedFileId] = useState<string>("all");
 
   const [reportingId, setReportingId] = useState<string | null>(null);
   const [reportReason, setReportReason] = useState("");
@@ -178,7 +189,7 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
 
         if (docsRes.ok) {
           const dJson = await docsRes.json();
-          setDocs(dJson.documents ?? []);
+          setFiles(dJson.documents ?? []);
         }
       } catch (e) {
         if (active) setError(e instanceof Error ? e.message : "Failed to load tutor");
@@ -210,7 +221,7 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
       { id: tempUserId, role: "user", content: q, mode },
     ]);
 
-    const ragActive = useMyPdfs && docs.length > 0;
+    const ragActive = useMyFiles && files.length > 0;
 
     try {
       const res = await api("/tutor/messages", {
@@ -222,7 +233,7 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
           just_explain: mode === "beginner" ? justExplain : false,
           use_my_pdfs: ragActive,
           document_ids:
-            ragActive && selectedDocId !== "all" ? [selectedDocId] : null,
+            ragActive && selectedFileId !== "all" ? [selectedFileId] : null,
         }),
       });
 
@@ -283,7 +294,7 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
 
   return (
     <div className="flex flex-col space-y-3">
-      {/* Mode & Private PDF RAG Controls */}
+      {/* Mode & Private Multi-Format File RAG Controls */}
       <div className="rounded-xl border border-purple-500/20 bg-[#0d0819] p-3 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex gap-1.5">
@@ -324,30 +335,30 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
           )}
         </div>
 
-        {/* Private PDF RAG Row */}
+        {/* Private Files RAG Row */}
         <div className="pt-2 border-t border-purple-500/15 flex flex-wrap items-center justify-between gap-2">
-          {docs.length > 0 ? (
+          {files.length > 0 ? (
             <div className="flex flex-wrap items-center gap-2">
               <label className="flex items-center gap-1.5 text-[11px] text-purple-200 cursor-pointer font-medium">
                 <input
                   type="checkbox"
-                  checked={useMyPdfs}
-                  onChange={(e) => setUseMyPdfs(e.target.checked)}
+                  checked={useMyFiles}
+                  onChange={(e) => setUseMyFiles(e.target.checked)}
                   className="accent-purple-500"
                 />
-                Use My PDFs
+                Use My Files
               </label>
 
-              {useMyPdfs && (
+              {useMyFiles && (
                 <select
-                  value={selectedDocId}
-                  onChange={(e) => setSelectedDocId(e.target.value)}
+                  value={selectedFileId}
+                  onChange={(e) => setSelectedFileId(e.target.value)}
                   className="max-w-[200px] rounded-md border border-purple-500/30 bg-[#090611] px-2 py-0.5 text-[11px] text-zinc-200"
                 >
-                  <option value="all">All PDFs ({docs.length})</option>
-                  {docs.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.filename}
+                  <option value="all">All Files ({files.length})</option>
+                  {files.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.filename}
                     </option>
                   ))}
                 </select>
@@ -355,15 +366,15 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
             </div>
           ) : (
             <span className="text-[11px] text-zinc-400">
-              No private PDFs uploaded yet
+              No private files uploaded yet
             </span>
           )}
 
           <Link
-            href="/pdfs"
+            href="/files"
             className="text-[11px] text-purple-300 hover:text-purple-200 underline"
           >
-            {docs.length > 0 ? "Manage PDFs" : "Upload PDF →"}
+            {files.length > 0 ? "Manage Files" : "Upload File →"}
           </Link>
         </div>
 
@@ -427,14 +438,14 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
                   {!isUser && msg.citations && msg.citations.length > 0 && (
                     <div className="mt-2.5 pt-2 border-t border-purple-500/15 flex flex-wrap items-center gap-1.5">
                       <span className="text-[10px] font-medium text-emerald-300">
-                        Cited from your PDFs:
+                        Cited from your files:
                       </span>
                       {msg.citations.map((c, idx) => (
                         <span
                           key={`${c.filename}-${c.page_number}-${idx}`}
                           className="rounded-md border border-emerald-500/35 bg-emerald-950/40 px-1.5 py-0.5 font-mono text-[10px] text-emerald-200"
                         >
-                          {c.filename}, p. {c.page_number}
+                          {formatCitationChip(c)}
                         </span>
                       ))}
                     </div>
@@ -489,8 +500,8 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
 
         {sending && (
           <div className="rounded-xl border border-purple-500/20 bg-[#120c22] px-3.5 py-2.5 text-xs text-purple-300 animate-pulse">
-            {useMyPdfs && docs.length > 0
-              ? "Searching your PDFs & preparing cited answer..."
+            {useMyFiles && files.length > 0
+              ? "Searching your uploaded files & preparing cited answer..."
               : "Thinking..."}
           </div>
         )}
@@ -522,8 +533,8 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
           disabled={sending}
           onChange={(e) => setQuestion(e.target.value)}
           placeholder={
-            useMyPdfs && docs.length > 0
-              ? "Ask a question from your uploaded PDFs..."
+            useMyFiles && files.length > 0
+              ? "Ask a question from your uploaded files..."
               : "Ask a doubt about this topic..."
           }
           className="flex-1 rounded-lg border border-purple-500/30 bg-[#090611] px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-purple-400 focus:outline-none"
