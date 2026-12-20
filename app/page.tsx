@@ -315,10 +315,17 @@ export default function HomePage() {
         password: newPassword,
       });
       if (updErr) {
-        setError(updErr.message);
-        return;
+        const msg = updErr.message.toLowerCase();
+        const isSamePassword =
+          updErr.code === "same_password" ||
+          msg.includes("different from") ||
+          msg.includes("same password");
+        if (!isSamePassword) {
+          setError(updErr.message);
+          return;
+        }
       }
-      router.push("/dashboard");
+      router.replace("/dashboard");
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to update password"
