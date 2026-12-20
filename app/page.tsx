@@ -251,7 +251,7 @@ export default function HomePage() {
         return;
       }
       setNotice(
-        `A 6-digit OTP has been sent to ${email}. Enter it below to reset your password.`
+        `We sent a 6-digit OTP to ${email}. Enter it below.`
       );
       setView("forgot-otp");
     } catch (err) {
@@ -765,16 +765,18 @@ export default function HomePage() {
                   <input
                     type="text"
                     inputMode="numeric"
+                    maxLength={6}
+                    pattern="\d{6}"
                     required
                     value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value)}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                     placeholder="Enter 6-digit OTP"
                     className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-center font-mono text-base tracking-widest text-slate-900 outline-none focus:border-purple-600 focus:bg-white focus:ring-4 focus:ring-purple-600/10"
                   />
                   <button
                     type="submit"
-                    disabled={busy}
-                    className="w-full rounded-full bg-gradient-to-r from-[#4c1d95] via-[#6d28d9] to-[#9333ea] py-3 text-sm font-semibold text-white shadow-md shadow-purple-600/25 transition hover:brightness-105 disabled:opacity-60"
+                    disabled={busy || otpCode.length !== 6}
+                    className="w-full rounded-full bg-gradient-to-r from-[#4c1d95] via-[#6d28d9] to-[#9333ea] py-3 text-sm font-semibold text-white shadow-md shadow-purple-600/25 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {busy ? "Verifying..." : "Verify OTP"}
                   </button>
