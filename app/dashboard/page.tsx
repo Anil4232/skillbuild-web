@@ -107,6 +107,7 @@ export default function DashboardPage() {
   const [error, setError] = useState<string>("");
   const [isAdmin, setIsAdmin] = useState(false);
   const [displayName, setDisplayName] = useState<string>("");
+  const [isNewUser, setIsNewUser] = useState(false);
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null);
   const [selectedTopic, setSelectedTopic] = useState<SelectedTopic | null>(null);
   const [activeTab, setActiveTab] = useState<"notes" | "quiz" | "tutor" | "exam">("notes");
@@ -162,6 +163,14 @@ export default function DashboardPage() {
         (sessionData.session.user.user_metadata?.name as string | undefined) ||
         "";
       if (metaName) setDisplayName(metaName.split(" ")[0]);
+
+      const createdMs = sessionData.session.user.created_at
+        ? new Date(sessionData.session.user.created_at).getTime()
+        : 0;
+      const lastSignInMs = sessionData.session.user.last_sign_in_at
+        ? new Date(sessionData.session.user.last_sign_in_at).getTime()
+        : createdMs;
+      setIsNewUser(createdMs > 0 && Math.abs(lastSignInMs - createdMs) < 5 * 60 * 1000);
 
       const [progressRes, profileRes] = await Promise.all([
         api("/me/progress"),
@@ -399,7 +408,7 @@ export default function DashboardPage() {
         {/* Welcome Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-3xl font-extrabold tracking-tight text-[#140d29] sm:text-4xl">
-            {displayName ? `Welcome back, ${displayName}!` : "Welcome back!"}{" "}
+            {displayName ? `${isNewUser ? "Welcome" : "Welcome back"}, ${displayName}!` : isNewUser ? "Welcome!" : "Welcome back!"}{" "}
             <span aria-hidden="true">👋</span>
           </h1>
         </div>
