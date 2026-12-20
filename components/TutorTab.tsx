@@ -56,14 +56,14 @@ function renderInline(text: string) {
   return tokens.map((tok, idx) => {
     if (tok.startsWith("**") && tok.endsWith("**") && tok.length > 4) {
       return (
-        <strong key={idx} className="font-semibold text-purple-100">
+        <strong key={idx} className="font-semibold text-purple-950">
           {tok.slice(2, -2)}
         </strong>
       );
     }
     if (tok.startsWith("*") && tok.endsWith("*") && tok.length > 2) {
       return (
-        <em key={idx} className="italic text-purple-200">
+        <em key={idx} className="italic text-purple-800">
           {tok.slice(1, -1)}
         </em>
       );
@@ -72,7 +72,7 @@ function renderInline(text: string) {
       return (
         <code
           key={idx}
-          className="rounded bg-purple-950/70 px-1 py-0.5 font-mono text-[11px] text-purple-200"
+          className="rounded bg-purple-950/70 px-1 py-0.5 font-mono text-[11px] text-purple-800"
         >
           {tok.slice(1, -1)}
         </code>
@@ -85,7 +85,7 @@ function renderInline(text: string) {
 function FormattedMessage({ content }: { content: string }) {
   const segments = content.split(/(```[\s\S]*?```)/g);
   return (
-    <div className="space-y-2 text-xs leading-relaxed text-zinc-200">
+    <div className="space-y-2 text-xs leading-relaxed text-slate-800">
       {segments.map((seg, sIdx) => {
         if (seg.startsWith("```") && seg.endsWith("```")) {
           const inner = seg.slice(3, -3).trim();
@@ -98,11 +98,11 @@ function FormattedMessage({ content }: { content: string }) {
               className="rounded-lg border border-purple-500/25 bg-[#07040d] overflow-x-auto"
             >
               {lang && (
-                <div className="border-b border-purple-500/20 px-2.5 py-1 text-[10px] font-mono uppercase text-purple-300">
+                <div className="border-b border-purple-100 px-2.5 py-1 text-[10px] font-mono uppercase text-purple-700">
                   {lang === "mermaid" ? "Diagram (Mermaid)" : lang}
                 </div>
               )}
-              <pre className="p-2.5 font-mono text-[11px] text-zinc-200 whitespace-pre">
+              <pre className="p-2.5 font-mono text-[11px] text-slate-800 whitespace-pre">
                 {code}
               </pre>
             </div>
@@ -117,7 +117,7 @@ function FormattedMessage({ content }: { content: string }) {
               if (!trimmed) return <div key={lIdx} className="h-1" />;
               if (/^#{1,3}\s+/.test(trimmed)) {
                 return (
-                  <p key={lIdx} className="font-semibold text-purple-200 pt-1">
+                  <p key={lIdx} className="font-semibold text-purple-800 pt-1">
                     {renderInline(trimmed.replace(/^#{1,3}\s+/, ""))}
                   </p>
                 );
@@ -295,7 +295,7 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
   return (
     <div className="flex flex-col space-y-3">
       {/* Mode & Private Multi-Format File RAG Controls */}
-      <div className="rounded-xl border border-purple-500/20 bg-[#0d0819] p-3 space-y-2.5">
+      <div className="rounded-xl border border-purple-100 bg-purple-50/70 p-3 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex gap-1.5">
             <button
@@ -304,7 +304,7 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
               className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
                 mode === "beginner"
                   ? "bg-purple-600 text-white"
-                  : "border border-purple-500/25 text-zinc-300 hover:bg-purple-500/10"
+                  : "border border-purple-500/25 text-slate-700 hover:bg-purple-500/10"
               }`}
             >
               Beginner (Hint-First)
@@ -315,7 +315,7 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
               className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
                 mode === "exam"
                   ? "bg-purple-600 text-white"
-                  : "border border-purple-500/25 text-zinc-300 hover:bg-purple-500/10"
+                  : "border border-purple-500/25 text-slate-700 hover:bg-purple-500/10"
               }`}
             >
               Exam Answer (R23)
@@ -323,7 +323,7 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
           </div>
 
           {mode === "beginner" && (
-            <label className="flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer">
+            <label className="flex items-center gap-1.5 text-[11px] text-slate-700 cursor-pointer">
               <input
                 type="checkbox"
                 checked={justExplain}
@@ -336,10 +336,10 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
         </div>
 
         {/* Private Files RAG Row */}
-        <div className="pt-2 border-t border-purple-500/15 flex flex-wrap items-center justify-between gap-2">
+        <div className="pt-2 border-t border-purple-100 flex flex-wrap items-center justify-between gap-2">
           {files.length > 0 ? (
             <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-1.5 text-[11px] text-purple-200 cursor-pointer font-medium">
+              <label className="flex items-center gap-1.5 text-[11px] text-purple-800 cursor-pointer font-medium">
                 <input
                   type="checkbox"
                   checked={useMyFiles}
@@ -353,7 +353,7 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
                 <select
                   value={selectedFileId}
                   onChange={(e) => setSelectedFileId(e.target.value)}
-                  className="max-w-[200px] rounded-md border border-purple-500/30 bg-[#090611] px-2 py-0.5 text-[11px] text-zinc-200"
+                  className="max-w-[200px] rounded-md border border-purple-200 bg-[#f6f3ff] px-2 py-0.5 text-[11px] text-slate-800"
                 >
                   <option value="all">All Files ({files.length})</option>
                   {files.map((f) => (
@@ -365,32 +365,32 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
               )}
             </div>
           ) : (
-            <span className="text-[11px] text-zinc-400">
+            <span className="text-[11px] text-slate-500">
               No private files uploaded yet
             </span>
           )}
 
           <Link
             href="/files"
-            className="text-[11px] text-purple-300 hover:text-purple-200 underline"
+            className="text-[11px] text-purple-700 hover:text-purple-800 underline"
           >
             {files.length > 0 ? "Manage Files" : "Upload File →"}
           </Link>
         </div>
 
-        <p className="text-[11px] text-zinc-400">
-          Topic-grounded tutor for <span className="text-purple-300">{topicName}</span>.
+        <p className="text-[11px] text-slate-500">
+          Topic-grounded tutor for <span className="text-purple-700">{topicName}</span>.
           Avoid sharing personal details (phone, roll no., email).
         </p>
       </div>
 
       {/* Chat Thread */}
-      <div className="rounded-xl border border-purple-500/20 bg-[#0d0819] p-3 min-h-[320px] max-h-[55vh] overflow-y-auto space-y-3">
+      <div className="rounded-xl border border-purple-100 bg-purple-50/70 p-3 min-h-[320px] max-h-[55vh] overflow-y-auto space-y-3">
         {loadingHistory ? (
-          <p className="text-xs text-zinc-400">Loading previous doubts...</p>
+          <p className="text-xs text-slate-500">Loading previous doubts...</p>
         ) : messages.length === 0 ? (
           <div className="space-y-3 py-2">
-            <p className="text-xs text-zinc-400">
+            <p className="text-xs text-slate-500">
               Ask any doubt in English or Telugu. Try a quick starter:
             </p>
             <div className="flex flex-wrap gap-1.5">
@@ -400,7 +400,7 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
                   type="button"
                   disabled={sending}
                   onClick={() => sendMessage(prompt)}
-                  className="rounded-lg border border-purple-500/25 bg-[#120c22] px-2.5 py-1.5 text-[11px] text-purple-200 hover:border-purple-400/50 hover:bg-purple-950/40 text-left transition"
+                  className="rounded-lg border border-purple-500/25 bg-white px-2.5 py-1.5 text-[11px] text-purple-800 hover:border-purple-400/50 hover:bg-purple-100/80 text-left transition"
                 >
                   {prompt}
                 </button>
@@ -426,7 +426,7 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
                   className={`max-w-[92%] rounded-xl px-3.5 py-2.5 ${
                     isUser
                       ? "bg-purple-600/90 text-white text-xs leading-relaxed"
-                      : "border border-purple-500/25 bg-[#120c22] w-full"
+                      : "border border-purple-500/25 bg-white w-full"
                   }`}
                 >
                   {isUser ? (
@@ -436,14 +436,14 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
                   )}
 
                   {!isUser && msg.citations && msg.citations.length > 0 && (
-                    <div className="mt-2.5 pt-2 border-t border-purple-500/15 flex flex-wrap items-center gap-1.5">
+                    <div className="mt-2.5 pt-2 border-t border-purple-100 flex flex-wrap items-center gap-1.5">
                       <span className="text-[10px] font-medium text-emerald-300">
                         Cited from your files:
                       </span>
                       {msg.citations.map((c, idx) => (
                         <span
                           key={`${c.filename}-${c.page_number}-${idx}`}
-                          className="rounded-md border border-emerald-500/35 bg-emerald-950/40 px-1.5 py-0.5 font-mono text-[10px] text-emerald-200"
+                          className="rounded-md border border-emerald-500/35 bg-emerald-950/40 px-1.5 py-0.5 font-mono text-[10px] text-emerald-800"
                         >
                           {formatCitationChip(c)}
                         </span>
@@ -452,7 +452,7 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
                   )}
 
                   {!isUser && (
-                    <div className="mt-2 pt-2 border-t border-purple-500/15 flex items-center justify-between gap-2 text-[10px] text-zinc-400">
+                    <div className="mt-2 pt-2 border-t border-purple-100 flex items-center justify-between gap-2 text-[10px] text-slate-500">
                       <span className="truncate">
                         {badge ? `via ${badge}` : "AI Tutor"}
                       </span>
@@ -465,7 +465,7 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
                             onClick={() =>
                               setReportingId(reportingId === msg.id ? null : msg.id)
                             }
-                            className="text-zinc-400 hover:text-amber-300 transition"
+                            className="text-slate-500 hover:text-amber-300 transition"
                           >
                             Report issue
                           </button>
@@ -481,7 +481,7 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
                         value={reportReason}
                         onChange={(e) => setReportReason(e.target.value)}
                         placeholder="What was wrong or unclear?"
-                        className="flex-1 rounded-md border border-purple-500/30 bg-[#090611] px-2 py-1 text-[11px] text-zinc-100"
+                        className="flex-1 rounded-md border border-purple-200 bg-[#f6f3ff] px-2 py-1 text-[11px] text-[#140d29]"
                       />
                       <button
                         type="button"
@@ -499,7 +499,7 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
         )}
 
         {sending && (
-          <div className="rounded-xl border border-purple-500/20 bg-[#120c22] px-3.5 py-2.5 text-xs text-purple-300 animate-pulse">
+          <div className="rounded-xl border border-purple-100 bg-white px-3.5 py-2.5 text-xs text-purple-700 animate-pulse">
             {useMyFiles && files.length > 0
               ? "Searching your uploaded files & preparing cited answer..."
               : "Thinking..."}
@@ -509,10 +509,10 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
       </div>
 
       {error && (
-        <div className="rounded-xl border border-red-500/30 bg-red-950/30 p-3 text-xs text-red-200 space-y-1">
+        <div className="rounded-xl border border-red-500/30 bg-red-50 p-3 text-xs text-red-700 space-y-1">
           <p>{error}</p>
           {error.toLowerCase().includes("settings") && (
-            <Link href="/settings" className="underline text-purple-300">
+            <Link href="/settings" className="underline text-purple-700">
               Open Settings to add a personal Gemini key →
             </Link>
           )}
@@ -537,7 +537,7 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
               ? "Ask a question from your uploaded files..."
               : "Ask a doubt about this topic..."
           }
-          className="flex-1 rounded-lg border border-purple-500/30 bg-[#090611] px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-purple-400 focus:outline-none"
+          className="flex-1 rounded-lg border border-purple-200 bg-[#f6f3ff] px-3 py-2 text-xs text-[#140d29] placeholder:text-zinc-500 focus:border-purple-400 focus:outline-none"
         />
         <button
           type="submit"

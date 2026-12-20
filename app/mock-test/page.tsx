@@ -282,51 +282,51 @@ export default function MockTestPage() {
   const answeredCount = Object.keys(answers).length;
 
   return (
-    <main className="min-h-screen bg-[#090611] text-zinc-100 p-6 md:p-10">
+    <main className="min-h-screen bg-[#f6f3ff] text-[#140d29] p-6 md:p-10">
       <div className="max-w-4xl mx-auto space-y-6">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold text-purple-200">
+            <h1 className="text-2xl font-semibold text-purple-800">
               R23 Timed Mock Tests
             </h1>
-            <p className="text-sm text-zinc-400">
+            <p className="text-sm text-slate-500">
               Server-graded unit &amp; full-subject MCQ practice with unit-wise weak-spot analysis
             </p>
           </div>
           <button
             onClick={() => router.push("/dashboard")}
-            className="rounded-lg border border-purple-500/30 px-3.5 py-1.5 text-xs text-purple-200 hover:bg-purple-500/10"
+            className="rounded-lg border border-purple-200 px-3.5 py-1.5 text-xs text-purple-800 hover:bg-purple-500/10"
           >
             ← Dashboard
           </button>
         </header>
 
         {error && (
-          <div className="rounded-xl border border-red-500/30 bg-red-950/30 p-4 text-xs text-red-200 break-words">
+          <div className="rounded-xl border border-red-500/30 bg-red-50 p-4 text-xs text-red-700 break-words">
             {error}
           </div>
         )}
 
         {loadingInit ? (
-          <p className="text-sm text-zinc-400">Loading mock test setup...</p>
+          <p className="text-sm text-slate-500">Loading mock test setup...</p>
         ) : phase === "setup" ? (
           <div className="space-y-6">
             {/* Setup Card */}
-            <section className="rounded-2xl border border-purple-500/30 bg-[#120c22] p-5 space-y-4">
-              <h2 className="text-base font-semibold text-purple-200">
+            <section className="rounded-2xl border border-purple-200 bg-white p-5 space-y-4">
+              <h2 className="text-base font-semibold text-purple-800">
                 Configure Your Mock Exam
               </h2>
 
               <div className="grid md:grid-cols-3 gap-4">
                 <div className="space-y-1.5">
-                  <label className="text-xs text-zinc-400">Subject</label>
+                  <label className="text-xs text-slate-500">Subject</label>
                   <select
                     value={selectedSubjectId}
                     onChange={(e) => {
                       setSelectedSubjectId(e.target.value);
                       setSelectedUnitId("all");
                     }}
-                    className="w-full rounded-lg border border-purple-500/30 bg-[#090611] px-3 py-2 text-xs text-zinc-100"
+                    className="w-full rounded-lg border border-purple-200 bg-[#f6f3ff] px-3 py-2 text-xs text-[#140d29]"
                   >
                     {subjects.map((s) => (
                       <option key={s.id} value={s.id}>
@@ -337,11 +337,11 @@ export default function MockTestPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs text-zinc-400">Scope</label>
+                  <label className="text-xs text-slate-500">Scope</label>
                   <select
                     value={selectedUnitId}
                     onChange={(e) => setSelectedUnitId(e.target.value)}
-                    className="w-full rounded-lg border border-purple-500/30 bg-[#090611] px-3 py-2 text-xs text-zinc-100"
+                    className="w-full rounded-lg border border-purple-200 bg-[#f6f3ff] px-3 py-2 text-xs text-[#140d29]"
                   >
                     <option value="all">Full Subject (All Units)</option>
                     {matchingUnits.map((u) => (
@@ -354,11 +354,11 @@ export default function MockTestPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs text-zinc-400">Questions (1 min each)</label>
+                  <label className="text-xs text-slate-500">Questions (1 min each)</label>
                   <select
                     value={questionLimit}
                     onChange={(e) => setQuestionLimit(Number(e.target.value))}
-                    className="w-full rounded-lg border border-purple-500/30 bg-[#090611] px-3 py-2 text-xs text-zinc-100"
+                    className="w-full rounded-lg border border-purple-200 bg-[#f6f3ff] px-3 py-2 text-xs text-[#140d29]"
                   >
                     <option value={5}>5 Questions (5 mins)</option>
                     <option value={10}>10 Questions (10 mins)</option>
@@ -368,7 +368,7 @@ export default function MockTestPage() {
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                <p className="text-xs text-zinc-400">
+                <p className="text-xs text-slate-500">
                   Answer keys stay hidden on the server until you submit.
                 </p>
                 <button
@@ -382,13 +382,13 @@ export default function MockTestPage() {
             </section>
 
             {/* Recent Attempts */}
-            <section className="rounded-2xl border border-purple-500/25 bg-[#120c22] p-5 space-y-3">
-              <h2 className="text-sm font-semibold text-purple-200">
+            <section className="rounded-2xl border border-purple-500/25 bg-white p-5 space-y-3">
+              <h2 className="text-sm font-semibold text-purple-800">
                 Recent Attempts
               </h2>
 
               {history.length === 0 ? (
-                <p className="text-xs text-zinc-400">
+                <p className="text-xs text-slate-500">
                   No mock tests attempted yet. Start your first timed exam above to benchmark your R23 readiness.
                 </p>
               ) : (
@@ -397,19 +397,19 @@ export default function MockTestPage() {
                     const pct = Number(att.accuracy_pct);
                     const badgeStyle =
                       pct >= 70
-                        ? "border-emerald-500/40 bg-emerald-950/40 text-emerald-200"
-                        : "border-amber-500/40 bg-amber-950/40 text-amber-200";
+                        ? "border-emerald-500/40 bg-emerald-950/40 text-emerald-800"
+                        : "border-amber-500/40 bg-amber-950/40 text-amber-800";
                     const weakest = att.unit_breakdown?.[0];
                     return (
                       <div
                         key={att.id}
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-purple-500/20 bg-[#0d0819] p-3.5"
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-purple-100 bg-purple-50/70 p-3.5"
                       >
                         <div className="space-y-0.5">
-                          <p className="text-xs font-medium text-zinc-100">
+                          <p className="text-xs font-medium text-[#140d29]">
                             {subjectNameById[att.subject_id] ?? "R23 Subject"}
                           </p>
-                          <p className="text-[11px] text-zinc-400">
+                          <p className="text-[11px] text-slate-500">
                             {new Date(att.created_at).toLocaleString()} · Time:{" "}
                             {formatClock(att.duration_seconds)}
                             {weakest && weakest.accuracy_pct < 70
@@ -418,7 +418,7 @@ export default function MockTestPage() {
                           </p>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className="text-xs font-semibold text-purple-200">
+                          <span className="text-xs font-semibold text-purple-800">
                             {att.score}/{att.total_questions}
                           </span>
                           <span
@@ -441,14 +441,14 @@ export default function MockTestPage() {
               <div className="flex items-center gap-4 text-xs">
                 <span
                   className={`font-mono text-sm font-semibold ${
-                    secondsLeft <= 60 ? "text-red-300 animate-pulse" : "text-purple-200"
+                    secondsLeft <= 60 ? "text-red-300 animate-pulse" : "text-purple-800"
                   }`}
                 >
                   ⏱ {formatClock(secondsLeft)}
                 </span>
-                <span className="text-zinc-300">
+                <span className="text-slate-700">
                   Answered:{" "}
-                  <strong className="text-purple-200">
+                  <strong className="text-purple-800">
                     {answeredCount}/{questions.length}
                   </strong>
                 </span>
@@ -459,7 +459,7 @@ export default function MockTestPage() {
                   type="button"
                   disabled={submitting}
                   onClick={() => setPhase("setup")}
-                  className="rounded-lg border border-zinc-600 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
+                  className="rounded-lg border border-zinc-600 px-3 py-1.5 text-xs text-slate-700 hover:bg-zinc-800"
                 >
                   Cancel
                 </button>
@@ -481,13 +481,13 @@ export default function MockTestPage() {
                 return (
                   <div
                     key={q.quiz_id}
-                    className="rounded-2xl border border-purple-500/25 bg-[#120c22] p-5 space-y-3"
+                    className="rounded-2xl border border-purple-500/25 bg-white p-5 space-y-3"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-purple-300">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-purple-700">
                       <span>{q.unit_title}</span>
-                      <span className="text-zinc-400">{q.topic_name}</span>
+                      <span className="text-slate-500">{q.topic_name}</span>
                     </div>
-                    <p className="text-sm font-medium text-zinc-100 leading-relaxed">
+                    <p className="text-sm font-medium text-[#140d29] leading-relaxed">
                       {idx + 1}. {q.question}
                     </p>
                     <div className="space-y-2">
@@ -502,11 +502,11 @@ export default function MockTestPage() {
                             }
                             className={`w-full text-left rounded-lg border px-3.5 py-2.5 text-xs transition ${
                               isPicked
-                                ? "border-purple-400 bg-purple-600/30 text-purple-100"
-                                : "border-purple-500/20 bg-[#0d0819] text-zinc-300 hover:border-purple-400/50"
+                                ? "border-purple-400 bg-purple-600/30 text-purple-950"
+                                : "border-purple-100 bg-purple-50/70 text-slate-700 hover:border-purple-400/50"
                             }`}
                           >
-                            <span className="font-mono text-purple-300 mr-2">
+                            <span className="font-mono text-purple-700 mr-2">
                               {String.fromCharCode(65 + optIdx)}.
                             </span>
                             {opt}
@@ -533,17 +533,17 @@ export default function MockTestPage() {
         ) : result ? (
           <div className="space-y-6">
             {/* Score Summary */}
-            <section className="rounded-2xl border border-purple-500/30 bg-[#120c22] p-5 space-y-4">
+            <section className="rounded-2xl border border-purple-200 bg-white p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <p className="text-xs text-zinc-400">Mock Exam Result</p>
-                  <h2 className="text-2xl font-semibold text-purple-200 mt-1">
+                  <p className="text-xs text-slate-500">Mock Exam Result</p>
+                  <h2 className="text-2xl font-semibold text-purple-800 mt-1">
                     {result.score} / {result.total_questions}{" "}
-                    <span className="text-base font-normal text-zinc-300">
+                    <span className="text-base font-normal text-slate-700">
                       ({Math.round(result.accuracy_pct)}%)
                     </span>
                   </h2>
-                  <p className="text-xs text-zinc-400 mt-1">
+                  <p className="text-xs text-slate-500 mt-1">
                     Completed in {formatClock(result.duration_seconds)}
                   </p>
                 </div>
@@ -559,7 +559,7 @@ export default function MockTestPage() {
                   </button>
                   <button
                     onClick={() => router.push("/dashboard")}
-                    className="rounded-lg border border-purple-500/30 px-4 py-2 text-xs text-purple-200 hover:bg-purple-500/10"
+                    className="rounded-lg border border-purple-200 px-4 py-2 text-xs text-purple-800 hover:bg-purple-500/10"
                   >
                     Dashboard
                   </button>
@@ -568,8 +568,8 @@ export default function MockTestPage() {
 
               {/* Unit-Wise Breakdown */}
               {result.unit_breakdown.length > 0 && (
-                <div className="pt-3 border-t border-purple-500/20 space-y-2.5">
-                  <p className="text-xs font-semibold text-purple-200">
+                <div className="pt-3 border-t border-purple-100 space-y-2.5">
+                  <p className="text-xs font-semibold text-purple-800">
                     Unit-Wise Accuracy (Weakest First)
                   </p>
                   <div className="grid md:grid-cols-2 gap-2.5">
@@ -580,12 +580,12 @@ export default function MockTestPage() {
                           key={u.unit_id}
                           className={`rounded-xl border p-3 space-y-1.5 ${
                             weak
-                              ? "border-amber-500/40 bg-amber-950/20"
+                              ? "border-amber-500/40 bg-amber-50"
                               : "border-emerald-500/30 bg-emerald-950/20"
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className="text-zinc-200 font-medium truncate">
+                            <span className="text-slate-800 font-medium truncate">
                               {u.unit_title}
                             </span>
                             <span
@@ -614,16 +614,16 @@ export default function MockTestPage() {
 
             {/* Detailed Question Review */}
             <section className="space-y-3">
-              <h3 className="text-sm font-semibold text-purple-200">
+              <h3 className="text-sm font-semibold text-purple-800">
                 Answer Key &amp; Explanations
               </h3>
               {result.review.map((item, idx) => (
                 <div
                   key={item.quiz_id}
-                  className="rounded-2xl border border-purple-500/20 bg-[#120c22] p-4 space-y-2.5"
+                  className="rounded-2xl border border-purple-100 bg-white p-4 space-y-2.5"
                 >
                   <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="text-zinc-400">{item.topic_name}</span>
+                    <span className="text-slate-500">{item.topic_name}</span>
                     <span
                       className={
                         item.is_correct ? "text-emerald-300 font-medium" : "text-red-300 font-medium"
@@ -636,16 +636,16 @@ export default function MockTestPage() {
                           : "Incorrect ✗"}
                     </span>
                   </div>
-                  <p className="text-xs font-medium text-zinc-100 leading-relaxed">
+                  <p className="text-xs font-medium text-[#140d29] leading-relaxed">
                     {idx + 1}. {item.question}
                   </p>
                   <div className="space-y-1.5">
                     {item.options.map((opt, optIdx) => {
-                      let style = "border-purple-500/15 bg-[#0d0819] text-zinc-400";
+                      let style = "border-purple-100 bg-purple-50/70 text-slate-500";
                       if (optIdx === item.correct_index) {
-                        style = "border-emerald-500/60 bg-emerald-950/40 text-emerald-200";
+                        style = "border-emerald-500/60 bg-emerald-950/40 text-emerald-800";
                       } else if (optIdx === item.selected_index && !item.is_correct) {
-                        style = "border-red-500/60 bg-red-950/40 text-red-200";
+                        style = "border-red-500/60 bg-red-950/40 text-red-700";
                       }
                       return (
                         <div
@@ -661,7 +661,7 @@ export default function MockTestPage() {
                     })}
                   </div>
                   {item.explanation && (
-                    <p className="text-[11px] text-purple-200/90 leading-relaxed pt-1">
+                    <p className="text-[11px] text-purple-800/90 leading-relaxed pt-1">
                       <strong>Explanation:</strong> {item.explanation}
                     </p>
                   )}

@@ -111,45 +111,45 @@ export default function SettingsPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#090611] text-zinc-100 p-6 md:p-10">
+    <main className="min-h-screen bg-[#f6f3ff] text-[#140d29] p-6 md:p-10">
       <div className="max-w-2xl mx-auto space-y-6">
         <header className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-semibold text-purple-200">Settings</h1>
-            <p className="text-sm text-zinc-400">
+            <h1 className="text-2xl font-semibold text-purple-800">Settings</h1>
+            <p className="text-sm text-slate-500">
               Account, optional personal API key &amp; privacy controls
             </p>
           </div>
           <button
             onClick={() => router.push("/dashboard")}
-            className="rounded-lg border border-purple-500/30 px-3.5 py-1.5 text-xs text-purple-200 hover:bg-purple-500/10"
+            className="rounded-lg border border-purple-200 px-3.5 py-1.5 text-xs text-purple-800 hover:bg-purple-500/10"
           >
             ← Dashboard
           </button>
         </header>
 
-        <section className="rounded-2xl border border-purple-500/25 bg-[#120c22] p-5 space-y-2">
-          <h2 className="text-sm font-semibold text-purple-200">Study Profile</h2>
-          <p className="text-xs text-zinc-300">
-            Regulation: <span className="text-zinc-100">{profile?.regulation ?? "R23"}</span> ·
-            Semester: <span className="text-zinc-100">{profile?.semester ?? 4}</span> ·
-            Role: <span className="text-purple-300">{profile?.role ?? "student"}</span>
+        <section className="rounded-2xl border border-purple-500/25 bg-white p-5 space-y-2">
+          <h2 className="text-sm font-semibold text-purple-800">Study Profile</h2>
+          <p className="text-xs text-slate-700">
+            Regulation: <span className="text-[#140d29]">{profile?.regulation ?? "R23"}</span> ·
+            Semester: <span className="text-[#140d29]">{profile?.semester ?? 4}</span> ·
+            Role: <span className="text-purple-700">{profile?.role ?? "student"}</span>
           </p>
         </section>
 
-        <section className="rounded-2xl border border-purple-500/25 bg-[#120c22] p-5 space-y-3">
+        <section className="rounded-2xl border border-purple-500/25 bg-white p-5 space-y-3">
           <div>
-            <h2 className="text-sm font-semibold text-purple-200">
+            <h2 className="text-sm font-semibold text-purple-800">
               Optional Personal Gemini API Key
             </h2>
-            <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
+            <p className="text-xs text-slate-500 mt-1 leading-relaxed">
               Leave this empty to study on skillbuild&apos;s free shared pool. If shared
               free providers are busy during exam week, paste your own free key from{" "}
               <a
                 href="https://aistudio.google.com/api-keys"
                 target="_blank"
                 rel="noreferrer"
-                className="underline text-purple-300"
+                className="underline text-purple-700"
               >
                 Google AI Studio
               </a>
@@ -163,12 +163,12 @@ export default function SettingsPage() {
               value={geminiKey}
               onChange={(e) => setGeminiKey(e.target.value)}
               placeholder="AIza... (optional)"
-              className="flex-1 rounded-lg border border-purple-500/30 bg-[#090611] px-3 py-2 text-xs text-zinc-100"
+              className="flex-1 rounded-lg border border-purple-200 bg-[#f6f3ff] px-3 py-2 text-xs text-[#140d29]"
             />
             <button
               type="button"
               onClick={() => setShowKey((s) => !s)}
-              className="rounded-lg border border-purple-500/30 px-3 py-2 text-xs text-zinc-300 hover:bg-purple-500/10"
+              className="rounded-lg border border-purple-200 px-3 py-2 text-xs text-slate-700 hover:bg-purple-500/10"
             >
               {showKey ? "Hide" : "Show"}
             </button>
@@ -186,7 +186,7 @@ export default function SettingsPage() {
               <button
                 type="button"
                 onClick={handleClearKey}
-                className="rounded-lg border border-purple-500/30 px-3.5 py-1.5 text-xs text-zinc-300 hover:bg-purple-500/10"
+                className="rounded-lg border border-purple-200 px-3.5 py-1.5 text-xs text-slate-700 hover:bg-purple-500/10"
               >
                 Remove Key
               </button>
@@ -195,20 +195,20 @@ export default function SettingsPage() {
           {keyStatus && <p className="text-xs text-emerald-300">{keyStatus}</p>}
         </section>
 
-        <section className="rounded-2xl border border-purple-500/25 bg-[#120c22] p-5 space-y-3">
-          <h2 className="text-sm font-semibold text-purple-200">Your Data &amp; Session</h2>
+        <section className="rounded-2xl border border-purple-500/25 bg-white p-5 space-y-3">
+          <h2 className="text-sm font-semibold text-purple-800">Your Data &amp; Session</h2>
           <div className="flex flex-wrap gap-2">
             <button
               disabled={busy === "export"}
               onClick={handleExport}
-              className="rounded-lg border border-purple-500/40 px-4 py-2 text-xs font-medium text-purple-200 hover:bg-purple-500/10 disabled:opacity-50"
+              className="rounded-lg border border-purple-500/40 px-4 py-2 text-xs font-medium text-purple-800 hover:bg-purple-500/10 disabled:opacity-50"
             >
               {busy === "export" ? "Exporting..." : "Export My Data (JSON)"}
             </button>
             <button
               disabled={busy === "signout"}
               onClick={handleSignOut}
-              className="rounded-lg border border-zinc-600 px-4 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50"
+              className="rounded-lg border border-zinc-600 px-4 py-2 text-xs font-medium text-slate-800 hover:bg-zinc-800 disabled:opacity-50"
             >
               Sign Out
             </button>
@@ -217,7 +217,7 @@ export default function SettingsPage() {
 
         <section className="rounded-2xl border border-red-500/30 bg-red-950/20 p-5 space-y-3">
           <h2 className="text-sm font-semibold text-red-300">Delete Account</h2>
-          <p className="text-xs text-zinc-400">
+          <p className="text-xs text-slate-500">
             Permanently deletes your profile, progress, AI tutor history, and login account.
             Type <span className="font-mono text-red-300">DELETE</span> to confirm.
           </p>
@@ -227,7 +227,7 @@ export default function SettingsPage() {
               value={confirmDelete}
               onChange={(e) => setConfirmDelete(e.target.value)}
               placeholder='Type "DELETE"'
-              className="rounded-lg border border-red-500/30 bg-[#090611] px-3 py-2 text-xs text-zinc-100"
+              className="rounded-lg border border-red-500/30 bg-[#f6f3ff] px-3 py-2 text-xs text-[#140d29]"
             />
             <button
               disabled={busy === "delete"}
@@ -239,7 +239,7 @@ export default function SettingsPage() {
           </div>
         </section>
 
-        {message && <p className="text-xs text-purple-300">{message}</p>}
+        {message && <p className="text-xs text-purple-700">{message}</p>}
       </div>
     </main>
   );

@@ -290,14 +290,14 @@ export default function AdminPage() {
   });
 
   return (
-    <main className="min-h-screen bg-[#090611] text-zinc-100 p-6 md:p-10">
+    <main className="min-h-screen bg-[#f6f3ff] text-[#140d29] p-6 md:p-10">
       <div className="max-w-5xl mx-auto space-y-6">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold text-amber-200">
+            <h1 className="text-2xl font-semibold text-amber-800">
               skillbuild · Admin Console
             </h1>
-            <p className="text-sm text-zinc-400">
+            <p className="text-sm text-slate-500">
               Approve R23 syllabus content, review flagged tutor answers &amp; manage semantic cache
             </p>
           </div>
@@ -305,13 +305,13 @@ export default function AdminPage() {
             <button
               onClick={loadAllAdminData}
               disabled={loading}
-              className="rounded-lg border border-purple-500/30 px-3 py-1.5 text-xs text-purple-200 hover:bg-purple-500/10 disabled:opacity-50"
+              className="rounded-lg border border-purple-200 px-3 py-1.5 text-xs text-purple-800 hover:bg-purple-500/10 disabled:opacity-50"
             >
               {loading ? "Refreshing..." : "Refresh"}
             </button>
             <button
               onClick={() => router.push("/dashboard")}
-              className="rounded-lg border border-purple-500/30 px-3.5 py-1.5 text-xs text-zinc-200 hover:bg-purple-500/10"
+              className="rounded-lg border border-purple-200 px-3.5 py-1.5 text-xs text-slate-800 hover:bg-purple-500/10"
             >
               ← Dashboard
             </button>
@@ -320,8 +320,8 @@ export default function AdminPage() {
 
         {forbidden ? (
           <div className="rounded-2xl border border-red-500/30 bg-red-950/25 p-6 space-y-3">
-            <h2 className="text-base font-semibold text-red-200">Access Restricted (403)</h2>
-            <p className="text-xs text-zinc-300">
+            <h2 className="text-base font-semibold text-red-700">Access Restricted (403)</h2>
+            <p className="text-xs text-slate-700">
               This console requires an <span className="font-mono text-amber-300">admin</span> or{" "}
               <span className="font-mono text-amber-300">reviewer</span> role.
             </p>
@@ -330,34 +330,34 @@ export default function AdminPage() {
           <>
             {/* Top Summary Metrics */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              <div className="rounded-xl border border-amber-500/30 bg-[#120c22] p-4">
-                <p className="text-xs text-zinc-400">Drafts Pending Review</p>
-                <p className="text-2xl font-semibold text-amber-200">{draftCount}</p>
+              <div className="rounded-xl border border-amber-500/30 bg-white p-4">
+                <p className="text-xs text-slate-500">Drafts Pending Review</p>
+                <p className="text-2xl font-semibold text-amber-800">{draftCount}</p>
               </div>
-              <div className="rounded-xl border border-emerald-500/30 bg-[#120c22] p-4">
-                <p className="text-xs text-zinc-400">Approved Topics</p>
-                <p className="text-2xl font-semibold text-emerald-200">
+              <div className="rounded-xl border border-emerald-500/30 bg-white p-4">
+                <p className="text-xs text-slate-500">Approved Topics</p>
+                <p className="text-2xl font-semibold text-emerald-800">
                   {approvedCount}/{items.length}
                 </p>
               </div>
-              <div className="rounded-xl border border-purple-500/30 bg-[#120c22] p-4">
-                <p className="text-xs text-zinc-400">Open Tutor Reports</p>
-                <p className="text-2xl font-semibold text-purple-200">{reports.length}</p>
+              <div className="rounded-xl border border-purple-200 bg-white p-4">
+                <p className="text-xs text-slate-500">Open Tutor Reports</p>
+                <p className="text-2xl font-semibold text-purple-800">{reports.length}</p>
               </div>
-              <div className="rounded-xl border border-purple-500/30 bg-[#120c22] p-4">
-                <p className="text-xs text-zinc-400">Semantic Cache Entries</p>
-                <p className="text-2xl font-semibold text-purple-200">{cacheEntries.length}</p>
+              <div className="rounded-xl border border-purple-200 bg-white p-4">
+                <p className="text-xs text-slate-500">Semantic Cache Entries</p>
+                <p className="text-2xl font-semibold text-purple-800">{cacheEntries.length}</p>
               </div>
             </div>
 
             {/* Section Tabs */}
-            <div className="flex flex-wrap gap-2 border-b border-purple-500/20 pb-3">
+            <div className="flex flex-wrap gap-2 border-b border-purple-100 pb-3">
               <button
                 onClick={() => setTab("content")}
                 className={`rounded-lg px-3.5 py-2 text-xs font-medium transition ${
                   tab === "content"
                     ? "bg-purple-600 text-white"
-                    : "border border-purple-500/25 text-zinc-300 hover:bg-purple-500/10"
+                    : "border border-purple-500/25 text-slate-700 hover:bg-purple-500/10"
                 }`}
               >
                 Content Review ({draftCount} pending)
@@ -367,7 +367,7 @@ export default function AdminPage() {
                 className={`rounded-lg px-3.5 py-2 text-xs font-medium transition ${
                   tab === "reports"
                     ? "bg-purple-600 text-white"
-                    : "border border-purple-500/25 text-zinc-300 hover:bg-purple-500/10"
+                    : "border border-purple-500/25 text-slate-700 hover:bg-purple-500/10"
                 }`}
               >
                 Tutor Reports ({reports.length})
@@ -377,7 +377,7 @@ export default function AdminPage() {
                 className={`rounded-lg px-3.5 py-2 text-xs font-medium transition ${
                   tab === "cache"
                     ? "bg-purple-600 text-white"
-                    : "border border-purple-500/25 text-zinc-300 hover:bg-purple-500/10"
+                    : "border border-purple-500/25 text-slate-700 hover:bg-purple-500/10"
                 }`}
               >
                 Semantic Cache ({cacheEntries.length})
@@ -385,18 +385,18 @@ export default function AdminPage() {
             </div>
 
             {error && (
-              <div className="rounded-xl border border-red-500/30 bg-red-950/30 p-3.5 text-xs text-red-200 break-words">
+              <div className="rounded-xl border border-red-500/30 bg-red-50 p-3.5 text-xs text-red-700 break-words">
                 {error}
               </div>
             )}
             {notice && (
-              <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/30 p-3.5 text-xs text-emerald-200">
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-50 p-3.5 text-xs text-emerald-800">
                 {notice}
               </div>
             )}
 
             {loading ? (
-              <p className="text-xs text-zinc-400">Loading admin data...</p>
+              <p className="text-xs text-slate-500">Loading admin data...</p>
             ) : tab === "content" ? (
               <div className="space-y-4">
                 <div className="flex gap-2">
@@ -407,7 +407,7 @@ export default function AdminPage() {
                       className={`rounded-lg px-3 py-1 text-xs capitalize transition ${
                         statusFilter === f
                           ? "bg-purple-600/80 text-white"
-                          : "border border-purple-500/25 text-zinc-300 hover:bg-purple-500/10"
+                          : "border border-purple-500/25 text-slate-700 hover:bg-purple-500/10"
                       }`}
                     >
                       {f}
@@ -423,14 +423,14 @@ export default function AdminPage() {
                     return (
                       <div
                         key={item.topic_id}
-                        className="rounded-2xl border border-purple-500/25 bg-[#120c22] p-4 space-y-3"
+                        className="rounded-2xl border border-purple-500/25 bg-white p-4 space-y-3"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <div className="space-y-0.5">
-                            <p className="text-[11px] text-purple-300">
+                            <p className="text-[11px] text-purple-700">
                               {item.subject_code} · {item.unit_title}
                             </p>
-                            <p className="text-sm font-medium text-zinc-100">
+                            <p className="text-sm font-medium text-[#140d29]">
                               {item.topic_name}
                             </p>
                           </div>
@@ -439,15 +439,15 @@ export default function AdminPage() {
                             <span
                               className={`rounded-full border px-2.5 py-0.5 text-[10px] font-medium ${
                                 isApproved
-                                  ? "border-emerald-500/40 bg-emerald-950/40 text-emerald-200"
-                                  : "border-amber-500/40 bg-amber-950/40 text-amber-200"
+                                  ? "border-emerald-500/40 bg-emerald-950/40 text-emerald-800"
+                                  : "border-amber-500/40 bg-amber-950/40 text-amber-800"
                               }`}
                             >
                               {isApproved ? "Approved" : "Draft"}
                             </span>
                             <button
                               onClick={() => toggleExpand(item)}
-                              className="rounded-lg border border-purple-500/30 px-3 py-1 text-xs text-purple-200 hover:bg-purple-500/10"
+                              className="rounded-lg border border-purple-200 px-3 py-1 text-xs text-purple-800 hover:bg-purple-500/10"
                             >
                               {isOpen ? "Hide Editor" : "Inspect / Edit"}
                             </button>
@@ -466,11 +466,11 @@ export default function AdminPage() {
                         </div>
 
                         {isOpen && (
-                          <div className="pt-3 border-t border-purple-500/20 space-y-5">
+                          <div className="pt-3 border-t border-purple-100 space-y-5">
                             {/* Note Editor */}
-                            <div className="rounded-xl border border-purple-500/20 bg-[#0d0819] p-4 space-y-3">
+                            <div className="rounded-xl border border-purple-100 bg-purple-50/70 p-4 space-y-3">
                               <div className="flex items-center justify-between">
-                                <h3 className="text-xs font-semibold text-purple-200">
+                                <h3 className="text-xs font-semibold text-purple-800">
                                   Study Note
                                 </h3>
                                 <select
@@ -481,7 +481,7 @@ export default function AdminPage() {
                                       exam_priority: e.target.value,
                                     }))
                                   }
-                                  className="rounded-md border border-purple-500/30 bg-[#090611] px-2 py-1 text-xs text-zinc-200"
+                                  className="rounded-md border border-purple-200 bg-[#f6f3ff] px-2 py-1 text-xs text-slate-800"
                                 >
                                   <option value="High">High Priority</option>
                                   <option value="Medium">Medium Priority</option>
@@ -496,7 +496,7 @@ export default function AdminPage() {
                                   setNoteDraft((d) => ({ ...d, definition: e.target.value }))
                                 }
                                 placeholder="Definition"
-                                className="w-full rounded-lg border border-purple-500/25 bg-[#090611] p-2.5 text-xs text-zinc-100"
+                                className="w-full rounded-lg border border-purple-500/25 bg-[#f6f3ff] p-2.5 text-xs text-[#140d29]"
                               />
                               <textarea
                                 rows={4}
@@ -508,7 +508,7 @@ export default function AdminPage() {
                                   }))
                                 }
                                 placeholder="Key points (one per line)"
-                                className="w-full rounded-lg border border-purple-500/25 bg-[#090611] p-2.5 text-xs text-zinc-100"
+                                className="w-full rounded-lg border border-purple-500/25 bg-[#f6f3ff] p-2.5 text-xs text-[#140d29]"
                               />
                               <textarea
                                 rows={3}
@@ -520,7 +520,7 @@ export default function AdminPage() {
                                   }))
                                 }
                                 placeholder="Worked example (optional)"
-                                className="w-full rounded-lg border border-purple-500/25 bg-[#090611] p-2.5 text-xs text-zinc-100"
+                                className="w-full rounded-lg border border-purple-500/25 bg-[#f6f3ff] p-2.5 text-xs text-[#140d29]"
                               />
 
                               <div className="flex gap-2">
@@ -546,7 +546,7 @@ export default function AdminPage() {
                             {/* Quiz Editors */}
                             {item.quizzes.length > 0 && (
                               <div className="space-y-3">
-                                <h3 className="text-xs font-semibold text-purple-200">
+                                <h3 className="text-xs font-semibold text-purple-800">
                                   Practice MCQs ({item.quizzes.length})
                                 </h3>
                                 {item.quizzes.map((q, qIdx) => {
@@ -554,9 +554,9 @@ export default function AdminPage() {
                                   return (
                                     <div
                                       key={q.id}
-                                      className="rounded-xl border border-purple-500/20 bg-[#0d0819] p-3.5 space-y-2.5"
+                                      className="rounded-xl border border-purple-100 bg-purple-50/70 p-3.5 space-y-2.5"
                                     >
-                                      <p className="text-[11px] text-zinc-400">
+                                      <p className="text-[11px] text-slate-500">
                                         Question #{qIdx + 1}
                                       </p>
                                       <input
@@ -568,7 +568,7 @@ export default function AdminPage() {
                                             [q.id]: { ...qd, question: e.target.value },
                                           }))
                                         }
-                                        className="w-full rounded-lg border border-purple-500/25 bg-[#090611] px-2.5 py-1.5 text-xs text-zinc-100"
+                                        className="w-full rounded-lg border border-purple-500/25 bg-[#f6f3ff] px-2.5 py-1.5 text-xs text-[#140d29]"
                                       />
                                       <div className="grid sm:grid-cols-2 gap-2">
                                         {qd.options.map((opt, optIdx) => (
@@ -584,12 +584,12 @@ export default function AdminPage() {
                                                 [q.id]: { ...qd, options: nextOpts },
                                               }));
                                             }}
-                                            className="rounded-lg border border-purple-500/20 bg-[#090611] px-2.5 py-1.5 text-xs text-zinc-200"
+                                            className="rounded-lg border border-purple-100 bg-[#f6f3ff] px-2.5 py-1.5 text-xs text-slate-800"
                                           />
                                         ))}
                                       </div>
                                       <div className="flex flex-wrap items-center gap-3">
-                                        <label className="text-[11px] text-zinc-400">
+                                        <label className="text-[11px] text-slate-500">
                                           Correct Option:
                                           <select
                                             value={qd.correct_index}
@@ -602,7 +602,7 @@ export default function AdminPage() {
                                                 },
                                               }))
                                             }
-                                            className="ml-2 rounded-md border border-purple-500/30 bg-[#090611] px-2 py-1 text-xs text-zinc-100"
+                                            className="ml-2 rounded-md border border-purple-200 bg-[#f6f3ff] px-2 py-1 text-xs text-[#140d29]"
                                           >
                                             <option value={0}>Option A (0)</option>
                                             <option value={1}>Option B (1)</option>
@@ -630,7 +630,7 @@ export default function AdminPage() {
                                           }))
                                         }
                                         placeholder="Explanation"
-                                        className="w-full rounded-lg border border-purple-500/20 bg-[#090611] px-2.5 py-1.5 text-xs text-zinc-300"
+                                        className="w-full rounded-lg border border-purple-100 bg-[#f6f3ff] px-2.5 py-1.5 text-xs text-slate-700"
                                       />
                                     </div>
                                   );
@@ -647,7 +647,7 @@ export default function AdminPage() {
             ) : tab === "reports" ? (
               <div className="space-y-3">
                 {reports.length === 0 ? (
-                  <div className="rounded-2xl border border-purple-500/20 bg-[#120c22] p-6 text-xs text-zinc-400">
+                  <div className="rounded-2xl border border-purple-100 bg-white p-6 text-xs text-slate-500">
                     No open tutor reports. Whenever a student clicks{" "}
                     <span className="text-amber-300">Report issue</span> in Ask AI Tutor, it will appear here.
                   </div>
@@ -655,14 +655,14 @@ export default function AdminPage() {
                   reports.map((rep) => (
                     <div
                       key={rep.id}
-                      className="rounded-2xl border border-amber-500/30 bg-[#120c22] p-4 space-y-2.5"
+                      className="rounded-2xl border border-amber-500/30 bg-white p-4 space-y-2.5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <p className="text-xs font-semibold text-amber-200">
+                          <p className="text-xs font-semibold text-amber-800">
                             {rep.topic_name}
                           </p>
-                          <p className="text-[11px] text-zinc-400">
+                          <p className="text-[11px] text-slate-500">
                             {rep.created_at
                               ? new Date(rep.created_at).toLocaleString()
                               : ""}
@@ -673,18 +673,18 @@ export default function AdminPage() {
                         <button
                           disabled={busyKey === `report-${rep.id}`}
                           onClick={() => dismissReport(rep.id)}
-                          className="rounded-lg border border-red-500/35 px-3 py-1.5 text-xs text-red-200 hover:bg-red-950/40 disabled:opacity-50"
+                          className="rounded-lg border border-red-500/35 px-3 py-1.5 text-xs text-red-700 hover:bg-red-950/40 disabled:opacity-50"
                         >
                           {busyKey === `report-${rep.id}` ? "Dismissing..." : "Dismiss Report"}
                         </button>
                       </div>
 
-                      <div className="rounded-lg border border-amber-500/25 bg-amber-950/20 p-2.5 text-xs text-amber-100">
+                      <div className="rounded-lg border border-amber-500/25 bg-amber-50 p-2.5 text-xs text-amber-900">
                         <strong>Student Reason:</strong> {rep.reason}
                       </div>
 
                       {rep.message_content && (
-                        <div className="rounded-lg border border-purple-500/20 bg-[#0d0819] p-3 text-xs text-zinc-300 max-h-48 overflow-y-auto whitespace-pre-wrap">
+                        <div className="rounded-lg border border-purple-100 bg-purple-50/70 p-3 text-xs text-slate-700 max-h-48 overflow-y-auto whitespace-pre-wrap">
                           {rep.message_content}
                         </div>
                       )}
@@ -699,26 +699,26 @@ export default function AdminPage() {
                   value={cacheSearch}
                   onChange={(e) => setCacheSearch(e.target.value)}
                   placeholder="Filter cached Q&A by topic, question, or answer..."
-                  className="w-full rounded-xl border border-purple-500/30 bg-[#120c22] px-3.5 py-2.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-purple-400 focus:outline-none"
+                  className="w-full rounded-xl border border-purple-200 bg-white px-3.5 py-2.5 text-xs text-[#140d29] placeholder:text-zinc-500 focus:border-purple-400 focus:outline-none"
                 />
 
                 {filteredCache.length === 0 ? (
-                  <div className="rounded-2xl border border-purple-500/20 bg-[#120c22] p-6 text-xs text-zinc-400">
+                  <div className="rounded-2xl border border-purple-100 bg-white p-6 text-xs text-slate-500">
                     No semantic cache entries match this filter.
                   </div>
                 ) : (
                   filteredCache.map((entry) => (
                     <div
                       key={entry.id}
-                      className="rounded-2xl border border-purple-500/25 bg-[#120c22] p-4 space-y-2.5"
+                      className="rounded-2xl border border-purple-500/25 bg-white p-4 space-y-2.5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="space-y-0.5">
-                          <p className="text-xs font-medium text-purple-200">
+                          <p className="text-xs font-medium text-purple-800">
                             {entry.topic_name}
                             {entry.mode ? ` · ${entry.mode}` : ""}
                           </p>
-                          <p className="text-[11px] text-zinc-400">
+                          <p className="text-[11px] text-slate-500">
                             {entry.model || entry.provider || "cached"}
                             {entry.hit_count !== null && entry.hit_count !== undefined
                               ? ` · ${entry.hit_count} hits`
@@ -731,16 +731,16 @@ export default function AdminPage() {
                         <button
                           disabled={busyKey === `cache-${entry.id}`}
                           onClick={() => deleteCacheEntry(entry.id)}
-                          className="rounded-lg border border-red-500/35 px-3 py-1.5 text-xs text-red-200 hover:bg-red-950/40 disabled:opacity-50"
+                          className="rounded-lg border border-red-500/35 px-3 py-1.5 text-xs text-red-700 hover:bg-red-950/40 disabled:opacity-50"
                         >
                           {busyKey === `cache-${entry.id}` ? "Deleting..." : "Delete Entry"}
                         </button>
                       </div>
 
-                      <p className="text-xs font-medium text-zinc-100">
+                      <p className="text-xs font-medium text-[#140d29]">
                         Q: {entry.question_text}
                       </p>
-                      <div className="rounded-lg border border-purple-500/15 bg-[#0d0819] p-2.5 text-xs text-zinc-300 max-h-40 overflow-y-auto whitespace-pre-wrap">
+                      <div className="rounded-lg border border-purple-100 bg-purple-50/70 p-2.5 text-xs text-slate-700 max-h-40 overflow-y-auto whitespace-pre-wrap">
                         {entry.answer_text}
                       </div>
                     </div>

@@ -9,7 +9,7 @@ export default function LegacyPdfsRedirect() {
     router.replace("/files");
   }, [router]);
   return (
-    <main className="min-h-screen bg-[#090611] text-zinc-400 flex items-center justify-center text-xs">
+    <main className="min-h-screen bg-[#f6f3ff] text-slate-500 flex items-center justify-center text-xs">
       Redirecting to My Files...
     </main>
   );

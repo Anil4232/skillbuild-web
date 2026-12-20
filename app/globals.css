@@ -71,3 +71,43 @@ body {
 .animate-twinkle-delayed {
   animation: twinkle 3.8s ease-in-out 1.4s infinite;
 }
+
+/* SkillBuild Global Light Lavender Theme */
+body {
+  background: linear-gradient(135deg, #f4f0ff 0%, #faf8ff 52%, #ede7ff 100%);
+  color: #140d29;
+  min-height: 100vh;
+}
+
+.sb-card {
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(221, 214, 254, 0.85);
+  border-radius: 1.5rem;
+  box-shadow: 0 12px 32px -12px rgba(91, 33, 182, 0.12);
+}
+
+.sb-btn-primary {
+  background: linear-gradient(90deg, #5b21b6 0%, #7c3aed 55%, #9333ea 100%);
+  color: #ffffff;
+  border-radius: 9999px;
+  font-weight: 600;
+  box-shadow: 0 8px 20px -6px rgba(109, 40, 217, 0.45);
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+.sb-btn-primary:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+
+.sb-btn-secondary {
+  background: #ffffff;
+  color: #5b21b6;
+  border: 1px solid #d8b4fe;
+  border-radius: 9999px;
+  font-weight: 600;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.sb-btn-secondary:hover {
+  background: #f5f3ff;
+  border-color: #a855f7;
+}

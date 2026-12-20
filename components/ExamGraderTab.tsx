@@ -186,22 +186,22 @@ export default function ExamGraderTab({ topicId, topicName }: ExamGraderTabProps
     : 0;
   const scoreTone =
     pct >= 70
-      ? "border-emerald-500/40 bg-emerald-950/25 text-emerald-200"
+      ? "border-emerald-500/40 bg-emerald-950/25 text-emerald-800"
       : pct >= 45
-        ? "border-amber-500/40 bg-amber-950/25 text-amber-200"
-        : "border-red-500/40 bg-red-950/25 text-red-200";
+        ? "border-amber-500/40 bg-amber-950/25 text-amber-800"
+        : "border-red-500/40 bg-red-950/25 text-red-700";
 
   if (loadingInit) {
-    return <p className="text-xs text-zinc-400">Loading R23 exam grader...</p>;
+    return <p className="text-xs text-slate-500">Loading R23 exam grader...</p>;
   }
 
   return (
     <div className="space-y-4">
       {/* Mark Weightage & Editable Question */}
       <form onSubmit={handleGrade} className="space-y-3">
-        <div className="rounded-xl border border-purple-500/20 bg-[#0d0819] p-3.5 space-y-3">
+        <div className="rounded-xl border border-purple-100 bg-purple-50/70 p-3.5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] font-medium text-purple-200">
+            <span className="text-[11px] font-medium text-purple-800">
               JNTUK R23 Mark Weightage
             </span>
             <div className="flex gap-1.5">
@@ -213,7 +213,7 @@ export default function ExamGraderTab({ topicId, topicName }: ExamGraderTabProps
                   className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
                     marksMax === tier
                       ? "bg-purple-600 text-white"
-                      : "border border-purple-500/25 text-zinc-300 hover:bg-purple-500/10"
+                      : "border border-purple-500/25 text-slate-700 hover:bg-purple-500/10"
                   }`}
                 >
                   {tier} Marks
@@ -223,21 +223,21 @@ export default function ExamGraderTab({ topicId, topicName }: ExamGraderTabProps
           </div>
 
           <div className="space-y-1">
-            <label className="text-[11px] text-zinc-400">
+            <label className="text-[11px] text-slate-500">
               Exam Question (editable — paste any previous R23 question for {topicName})
             </label>
             <textarea
               rows={2}
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
-              className="w-full rounded-lg border border-purple-500/30 bg-[#090611] px-3 py-2 text-xs text-zinc-100 focus:border-purple-400 focus:outline-none"
+              className="w-full rounded-lg border border-purple-200 bg-[#f6f3ff] px-3 py-2 text-xs text-[#140d29] focus:border-purple-400 focus:outline-none"
             />
           </div>
 
           <div className="space-y-1">
-            <div className="flex items-center justify-between text-[11px] text-zinc-400">
+            <div className="flex items-center justify-between text-[11px] text-slate-500">
               <span>Your Written Answer</span>
-              <span className="font-mono text-purple-300">{wordCount} words</span>
+              <span className="font-mono text-purple-700">{wordCount} words</span>
             </div>
             <textarea
               rows={6}
@@ -245,7 +245,7 @@ export default function ExamGraderTab({ topicId, topicName }: ExamGraderTabProps
               disabled={grading}
               onChange={(e) => setStudentAnswer(e.target.value)}
               placeholder={`Write your ${marksMax}-mark exam answer here...\nRecommended: ${TARGET_WORDS[marksMax]}`}
-              className="w-full rounded-lg border border-purple-500/30 bg-[#090611] px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-purple-400 focus:outline-none"
+              className="w-full rounded-lg border border-purple-200 bg-[#f6f3ff] px-3 py-2 text-xs text-[#140d29] placeholder:text-zinc-500 focus:border-purple-400 focus:outline-none"
             />
             <p className="text-[10px] text-zinc-500">
               Target length: {TARGET_WORDS[marksMax]}
@@ -265,10 +265,10 @@ export default function ExamGraderTab({ topicId, topicName }: ExamGraderTabProps
       </form>
 
       {error && (
-        <div className="rounded-xl border border-red-500/30 bg-red-950/30 p-3 text-xs text-red-200 space-y-1">
+        <div className="rounded-xl border border-red-500/30 bg-red-50 p-3 text-xs text-red-700 space-y-1">
           <p>{error}</p>
           {error.toLowerCase().includes("settings") && (
-            <Link href="/settings" className="underline text-purple-300">
+            <Link href="/settings" className="underline text-purple-700">
               Open Settings to add a personal Gemini key →
             </Link>
           )}
@@ -277,7 +277,7 @@ export default function ExamGraderTab({ topicId, topicName }: ExamGraderTabProps
 
       {/* Graded Rubric Report */}
       {result && (
-        <div className="rounded-xl border border-purple-500/30 bg-[#0d0819] p-4 space-y-3.5">
+        <div className="rounded-xl border border-purple-200 bg-purple-50/70 p-4 space-y-3.5">
           <div className={`rounded-lg border p-3 flex items-center justify-between ${scoreTone}`}>
             <div>
               <p className="text-[11px] opacity-80">Evaluated Score</p>
@@ -295,23 +295,23 @@ export default function ExamGraderTab({ topicId, topicName }: ExamGraderTabProps
           {/* Rubric Breakdown */}
           {result.rubric_breakdown?.length > 0 && (
             <div className="space-y-2">
-              <p className="text-[11px] font-semibold text-purple-200">
+              <p className="text-[11px] font-semibold text-purple-800">
                 Rubric Breakdown
               </p>
               <div className="space-y-1.5">
                 {result.rubric_breakdown.map((row, idx) => (
                   <div
                     key={idx}
-                    className="rounded-lg border border-purple-500/20 bg-[#120c22] p-2.5 space-y-1"
+                    className="rounded-lg border border-purple-100 bg-white p-2.5 space-y-1"
                   >
                     <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-medium text-zinc-100">{row.criterion}</span>
-                      <span className="font-mono text-purple-300 shrink-0">
+                      <span className="font-medium text-[#140d29]">{row.criterion}</span>
+                      <span className="font-mono text-purple-700 shrink-0">
                         {row.awarded}/{row.max}
                       </span>
                     </div>
                     {row.comment && (
-                      <p className="text-[11px] text-zinc-400 leading-relaxed">
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
                         {row.comment}
                       </p>
                     )}
@@ -324,14 +324,14 @@ export default function ExamGraderTab({ topicId, topicName }: ExamGraderTabProps
           {/* Missing Keywords */}
           {result.missing_keywords?.length > 0 && (
             <div className="space-y-1.5">
-              <p className="text-[11px] font-semibold text-amber-200">
+              <p className="text-[11px] font-semibold text-amber-800">
                 Missing R23 Keywords
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {result.missing_keywords.map((kw, idx) => (
                   <span
                     key={idx}
-                    className="rounded-md border border-amber-500/35 bg-amber-950/35 px-2 py-0.5 text-[11px] text-amber-200"
+                    className="rounded-md border border-amber-500/35 bg-amber-950/35 px-2 py-0.5 text-[11px] text-amber-800"
                   >
                     {kw}
                   </span>
@@ -345,7 +345,7 @@ export default function ExamGraderTab({ topicId, topicName }: ExamGraderTabProps
             {result.strengths?.length > 0 && (
               <div className="rounded-lg border border-emerald-500/25 bg-emerald-950/15 p-2.5 space-y-1">
                 <p className="text-[11px] font-semibold text-emerald-300">Strengths</p>
-                <ul className="space-y-1 list-disc pl-4 text-[11px] text-zinc-300">
+                <ul className="space-y-1 list-disc pl-4 text-[11px] text-slate-700">
                   {result.strengths.map((s, idx) => (
                     <li key={idx}>{s}</li>
                   ))}
@@ -355,10 +355,10 @@ export default function ExamGraderTab({ topicId, topicName }: ExamGraderTabProps
 
             {result.improvements?.length > 0 && (
               <div className="rounded-lg border border-purple-500/25 bg-purple-950/20 p-2.5 space-y-1">
-                <p className="text-[11px] font-semibold text-purple-200">
+                <p className="text-[11px] font-semibold text-purple-800">
                   How to Reach Full Marks
                 </p>
-                <ul className="space-y-1 list-disc pl-4 text-[11px] text-zinc-300">
+                <ul className="space-y-1 list-disc pl-4 text-[11px] text-slate-700">
                   {result.improvements.map((imp, idx) => (
                     <li key={idx}>{imp}</li>
                   ))}
@@ -373,14 +373,14 @@ export default function ExamGraderTab({ topicId, topicName }: ExamGraderTabProps
               <button
                 type="button"
                 onClick={() => setShowOutline((v) => !v)}
-                className="text-[11px] font-medium text-purple-300 hover:text-purple-200 underline"
+                className="text-[11px] font-medium text-purple-700 hover:text-purple-800 underline"
               >
                 {showOutline
                   ? "Hide Model R23 Answer Outline"
                   : "Show Model R23 Answer Outline →"}
               </button>
               {showOutline && (
-                <div className="mt-2 rounded-lg border border-purple-500/25 bg-[#120c22] p-3 text-xs text-zinc-200 whitespace-pre-line leading-relaxed">
+                <div className="mt-2 rounded-lg border border-purple-500/25 bg-white p-3 text-xs text-slate-800 whitespace-pre-line leading-relaxed">
                   {result.model_outline}
                 </div>
               )}
@@ -391,8 +391,8 @@ export default function ExamGraderTab({ topicId, topicName }: ExamGraderTabProps
 
       {/* Past Graded Attempts for This Topic */}
       {history.length > 0 && (
-        <div className="rounded-xl border border-purple-500/20 bg-[#0d0819] p-3.5 space-y-2">
-          <p className="text-[11px] font-semibold text-purple-200">
+        <div className="rounded-xl border border-purple-100 bg-purple-50/70 p-3.5 space-y-2">
+          <p className="text-[11px] font-semibold text-purple-800">
             Past Attempts on This Topic ({history.length})
           </p>
           <div className="space-y-1.5 max-h-40 overflow-y-auto">
@@ -404,10 +404,10 @@ export default function ExamGraderTab({ topicId, topicName }: ExamGraderTabProps
                   setResult(att);
                   setShowOutline(false);
                 }}
-                className="w-full flex items-center justify-between gap-2 rounded-lg border border-purple-500/15 bg-[#120c22] px-3 py-2 text-left hover:border-purple-400/40 transition"
+                className="w-full flex items-center justify-between gap-2 rounded-lg border border-purple-100 bg-white px-3 py-2 text-left hover:border-purple-400/40 transition"
               >
                 <div className="min-w-0">
-                  <p className="text-[11px] text-zinc-200 truncate">
+                  <p className="text-[11px] text-slate-800 truncate">
                     {att.question || topicName}
                   </p>
                   <p className="text-[10px] text-zinc-500">
@@ -417,7 +417,7 @@ export default function ExamGraderTab({ topicId, topicName }: ExamGraderTabProps
                       : ""}
                   </p>
                 </div>
-                <span className="shrink-0 rounded-full border border-purple-500/35 bg-purple-950/50 px-2 py-0.5 font-mono text-[10px] text-purple-200">
+                <span className="shrink-0 rounded-full border border-purple-200 bg-purple-100 px-2 py-0.5 font-mono text-[10px] text-purple-800">
                   {att.marks_awarded}/{att.marks_max}
                 </span>
               </button>

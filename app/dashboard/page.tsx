@@ -5,6 +5,17 @@ import { useRouter } from "next/navigation";
 import { api, supabase } from "@/lib/api";
 import TutorTab from "@/components/TutorTab";
 import ExamGraderTab from "@/components/ExamGraderTab";
+import AppShell from "@/components/AppShell";
+import {
+  BookOpen,
+  FlaskConical,
+  Lightbulb,
+  Layers,
+  CheckCircle2,
+  RotateCcw,
+  ArrowRight,
+  ArrowLeft,
+} from "lucide-react";
 
 type Row = Record<string, any>;
 
@@ -66,10 +77,28 @@ function isWeakTopic(prog?: ProgressRecord): boolean {
 
 function categoryBadgeStyle(category?: string): string {
   const c = (category || "Theory").toLowerCase();
-  if (c === "lab") return "border-emerald-500/35 bg-emerald-950/40 text-emerald-200";
-  if (c === "skill") return "border-sky-500/35 bg-sky-950/40 text-sky-200";
-  if (c === "course") return "border-amber-500/35 bg-amber-950/40 text-amber-200";
-  return "border-purple-500/35 bg-purple-950/40 text-purple-200";
+  if (c === "lab") return "border-emerald-200 bg-emerald-50 text-emerald-700";
+  if (c === "skill") return "border-sky-200 bg-sky-50 text-sky-700";
+  if (c === "course") return "border-amber-200 bg-amber-50 text-amber-700";
+  return "border-purple-200 bg-purple-50 text-purple-700";
+}
+
+function getSubjectIcon(subj: {
+  name?: string;
+  title?: string;
+  category?: string;
+}) {
+  const text = `${subj.name ?? subj.title ?? ""} ${subj.category ?? ""}`.toLowerCase();
+  if (text.includes("lab")) return FlaskConical;
+  if (
+    text.includes("full stack") ||
+    text.includes("design thinking") ||
+    text.includes("skill") ||
+    text.includes("innovation")
+  ) {
+    return Lightbulb;
+  }
+  return BookOpen;
 }
 
 export default function DashboardPage() {
@@ -77,6 +106,7 @@ export default function DashboardPage() {
   const [data, setData] = useState<CatalogData | null>(null);
   const [error, setError] = useState<string>("");
   const [isAdmin, setIsAdmin] = useState(false);
+  const [displayName, setDisplayName] = useState<string>("");
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null);
   const [selectedTopic, setSelectedTopic] = useState<SelectedTopic | null>(null);
   const [activeTab, setActiveTab] = useState<"notes" | "quiz" | "tutor" | "exam">("notes");
@@ -90,7 +120,7 @@ export default function DashboardPage() {
   const [savingProgress, setSavingProgress] = useState(false);
   const [progressMessage, setProgressMessage] = useState("");
 
-  // Manage Subjects Modal state (Option B: auto-loaded semester subjects, toggleable per user)
+  // Manage Subjects Modal state
   const [showSubjectModal, setShowSubjectModal] = useState(false);
   const [subjectPrefs, setSubjectPrefs] = useState<SubjectPrefItem[]>([]);
   const [loadingPrefs, setLoadingPrefs] = useState(false);
@@ -126,6 +156,13 @@ export default function DashboardPage() {
         return;
       }
 
+      const metaName =
+        (sessionData.session.user.user_metadata?.username as string | undefined) ||
+        (sessionData.session.user.user_metadata?.full_name as string | undefined) ||
+        (sessionData.session.user.user_metadata?.name as string | undefined) ||
+        "";
+      if (metaName) setDisplayName(metaName.split(" ")[0]);
+
       const [progressRes, profileRes] = await Promise.all([
         api("/me/progress"),
         api("/me/profile"),
@@ -136,6 +173,8 @@ export default function DashboardPage() {
         const profJson = await profileRes.json();
         const role = profJson?.profile?.role;
         setIsAdmin(role === "admin" || role === "reviewer");
+        const profName = profJson?.profile?.username;
+        if (profName) setDisplayName(String(profName).split(" ")[0]);
       }
 
       if (progressRes.ok) {
@@ -355,127 +394,114 @@ export default function DashboardPage() {
   const totalSemSubjects = data?.total_semester_subjects ?? data?.subjects.length ?? 0;
 
   return (
-    <main className="min-h-screen bg-[#090611] text-zinc-100 p-6 md:p-10">
-      <div className="max-w-4xl mx-auto space-y-6">
+    <AppShell isAdmin={isAdmin}>
+      <div className="space-y-7">
+        {/* Welcome Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-semibold text-purple-200">
-              skillbuild · R23 Sem {data?.semester ?? 4} Catalog
-            </h1>
-            <p className="text-sm text-zinc-400">
-              Click any topic to open study notes, practice quiz, AI tutor &amp; exam grader
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {isAdmin && (
-              <button
-                onClick={() => router.push("/admin")}
-                className="rounded-lg border border-amber-500/40 bg-amber-950/30 px-3 py-1.5 text-xs text-amber-200 hover:bg-amber-500/20"
-              >
-                Admin
-              </button>
-            )}
-            <button
-              onClick={() => router.push("/mock-test")}
-              className="rounded-lg border border-emerald-500/40 bg-emerald-950/30 px-3 py-1.5 text-xs text-emerald-200 hover:bg-emerald-500/20"
-            >
-              Mock Tests
-            </button>
-            <button
-              onClick={() => router.push("/files")}
-              className="rounded-lg border border-purple-500/30 px-3 py-1.5 text-xs text-purple-200 hover:bg-purple-500/10"
-            >
-              My Files
-            </button>
-            <button
-              onClick={() => router.push("/settings")}
-              className="rounded-lg border border-purple-500/30 px-3 py-1.5 text-xs text-purple-200 hover:bg-purple-500/10"
-            >
-              Settings
-            </button>
-            <button
-              onClick={() => router.push("/")}
-              className="rounded-lg border border-purple-500/30 px-3 py-1.5 text-xs text-zinc-300 hover:bg-purple-500/10"
-            >
-              Profile
-            </button>
-          </div>
+          <h1 className="text-3xl font-extrabold tracking-tight text-[#140d29] sm:text-4xl">
+            {displayName ? `Welcome back, ${displayName}!` : "Welcome back!"}{" "}
+            <span aria-hidden="true">👋</span>
+          </h1>
         </div>
 
         {error && (
-          <div className="rounded-xl border border-red-500/30 bg-red-950/30 p-4 text-sm text-red-200 break-words">
+          <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 break-words">
             {error}
           </div>
         )}
 
         {!data && !error && (
-          <p className="text-sm text-zinc-400">Loading catalog...</p>
+          <p className="text-sm text-slate-500">Loading your workspace...</p>
         )}
 
         {data && (
           <div className="space-y-6">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div className="rounded-xl border border-purple-500/30 bg-[#120c22] p-4">
-                <p className="text-xs text-zinc-400">My Subjects</p>
-                <p className="text-2xl font-semibold text-purple-200">
-                  {data.subjects.length}
-                  {totalSemSubjects > data.subjects.length && (
-                    <span className="text-xs font-normal text-zinc-400 ml-1">
-                      / {totalSemSubjects}
-                    </span>
-                  )}
-                </p>
+            {/* 3 KPI Cards */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              {/* My Subjects */}
+              <div className="sb-card flex items-center gap-4 p-5">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-purple-100 text-purple-700">
+                  <BookOpen className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="text-xs font-medium text-slate-500">My Subjects</p>
+                  <p className="text-2xl font-extrabold text-[#140d29]">
+                    {data.subjects.length}
+                    {totalSemSubjects > data.subjects.length && (
+                      <span className="ml-1 text-xs font-normal text-slate-400">
+                        / {totalSemSubjects}
+                      </span>
+                    )}
+                  </p>
+                </div>
               </div>
-              <div className="rounded-xl border border-purple-500/30 bg-[#120c22] p-4">
-                <p className="text-xs text-zinc-400">Units</p>
-                <p className="text-2xl font-semibold text-purple-200">
-                  {data.units.length}
-                </p>
+
+              {/* Topics */}
+              <div className="sb-card flex items-center gap-4 p-5">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-violet-100 text-violet-700">
+                  <Layers className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="text-xs font-medium text-slate-500">Topics</p>
+                  <p className="text-2xl font-extrabold text-[#140d29]">
+                    {data.topics.length}
+                  </p>
+                </div>
               </div>
-              <div className="rounded-xl border border-purple-500/30 bg-[#120c22] p-4">
-                <p className="text-xs text-zinc-400">Topics</p>
-                <p className="text-2xl font-semibold text-purple-200">
-                  {data.topics.length}
-                </p>
-              </div>
-              <div className="rounded-xl border border-emerald-500/30 bg-[#0c1d18] p-4">
-                <p className="text-xs text-emerald-300/80">Completed</p>
-                <p className="text-2xl font-semibold text-emerald-200">
-                  {completedCount}/{data.topics.length}
-                </p>
+
+              {/* Completed */}
+              <div className="sb-card flex items-center gap-4 p-5">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-teal-100 text-teal-700">
+                  <CheckCircle2 className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="text-xs font-medium text-slate-500">Completed</p>
+                  <p className="text-2xl font-extrabold text-[#140d29]">
+                    {completedCount} / {data.topics.length}
+                  </p>
+                </div>
               </div>
             </div>
 
+            {/* Needs Revision Banner */}
             {weakTopics.length > 0 && (
-              <div className="rounded-2xl border border-amber-500/35 bg-amber-950/20 p-4 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-semibold text-amber-200">
-                      Needs Revision ({weakTopics.length}{" "}
-                      {weakTopics.length === 1 ? "topic" : "topics"} below 70% quiz accuracy)
-                    </p>
-                    <p className="text-[11px] text-zinc-400">
-                      Revisit notes, ask the AI Tutor, and retake the quiz to clear these flags.
-                    </p>
+              <div className="rounded-3xl border border-purple-300/80 bg-gradient-to-r from-purple-50 via-white to-violet-50 p-5 shadow-sm space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-purple-600 to-indigo-600 text-white shadow-md shadow-purple-500/25">
+                      <RotateCcw className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-[#140d29]">
+                        Needs Revision
+                      </p>
+                      <p className="text-xs text-slate-600">
+                        {weakTopics.length}{" "}
+                        {weakTopics.length === 1 ? "topic is" : "topics are"}{" "}
+                        below 70% quiz accuracy. Revise them to strengthen your
+                        concepts.
+                      </p>
+                    </div>
                   </div>
                   <button
                     onClick={() => router.push("/mock-test")}
-                    className="rounded-lg border border-amber-500/40 bg-amber-950/40 px-3 py-1.5 text-[11px] font-medium text-amber-200 hover:bg-amber-500/20"
+                    className="sb-btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-xs"
                   >
-                    Practice Mock Test →
+                    Practice Mock Test <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                 </div>
-                <div className="flex flex-wrap gap-2">
+
+                <div className="flex flex-wrap gap-2 pt-1">
                   {weakTopics.map((item) => {
                     const p = progressMap[String(item.topic.id)];
                     return (
                       <button
                         key={item.topic.id}
                         onClick={() => openTopic(item)}
-                        className="rounded-lg border border-amber-500/30 bg-[#120c22] px-3 py-1.5 text-xs text-amber-100 hover:border-amber-400 transition"
+                        className="rounded-full border border-purple-200 bg-white px-3.5 py-1.5 text-xs font-medium text-purple-900 shadow-xs transition hover:border-purple-400 hover:bg-purple-50"
                       >
                         {item.topic.title ?? item.topic.name}{" "}
-                        <span className="text-amber-300 font-mono ml-1">
+                        <span className="ml-1 font-mono text-purple-600">
                           ({p?.quiz_score ?? 0}/{p?.quiz_total ?? 0})
                         </span>
                       </button>
@@ -485,68 +511,66 @@ export default function DashboardPage() {
               </div>
             )}
 
-            {/* Subjects Header + Manage Subjects Picker */}
-            <div className="space-y-3">
+            {/* Your Subjects Section */}
+            <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-medium text-zinc-300">
-                  Semester {data.semester ?? 4} Subjects ({data.subjects.length} of{" "}
-                  {totalSemSubjects} shown)
-                </p>
+                <h2 className="text-lg font-bold text-[#140d29]">
+                  Your Subjects
+                </h2>
                 <button
                   onClick={openManageSubjects}
-                  className="rounded-lg border border-purple-400/40 bg-purple-950/40 px-3 py-1.5 text-xs font-medium text-purple-200 hover:bg-purple-900/40 transition"
+                  className="sb-btn-secondary inline-flex items-center gap-1.5 px-4 py-2 text-xs"
                 >
-                  Manage Subjects
+                  Manage Subjects <ArrowRight className="h-3.5 w-3.5" />
                 </button>
               </div>
 
-              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {data.subjects.map((subj, idx) => {
                   const sid = String(subj.id ?? subj.code ?? idx);
                   const isSelected = sid === selectedSubjectId;
                   const sp = getSubjectProgress(subj);
-                  const pct = sp.total > 0 ? Math.round((sp.done / sp.total) * 100) : 0;
+                  const pct =
+                    sp.total > 0 ? Math.round((sp.done / sp.total) * 100) : 0;
+                  const Icon = getSubjectIcon(subj);
+
                   return (
                     <button
                       key={sid}
                       onClick={() => setSelectedSubjectId(sid)}
-                      className={`text-left rounded-xl border p-4 space-y-2.5 transition ${
+                      className={`group flex flex-col justify-between rounded-2xl border p-4 text-left transition ${
                         isSelected
-                          ? "border-purple-400 bg-purple-950/40"
-                          : "border-purple-500/20 bg-[#120c22] hover:border-purple-500/40"
+                          ? "border-purple-500 bg-purple-50/70 shadow-md shadow-purple-500/15"
+                          : "border-purple-100 bg-white/95 shadow-sm hover:-translate-y-0.5 hover:border-purple-300 hover:shadow-md"
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="font-medium text-sm text-zinc-100 leading-snug">
-                            {subj.name ?? subj.title ?? subj.code}
-                          </p>
-                          <div className="flex items-center gap-1.5 mt-1">
-                            {subj.code && (
-                              <span className="text-[11px] font-mono text-purple-300">
-                                {subj.code}
-                              </span>
-                            )}
-                            {subj.category && (
-                              <span
-                                className={`rounded-md border px-1.5 py-0.5 text-[10px] ${categoryBadgeStyle(
-                                  subj.category
-                                )}`}
-                              >
-                                {subj.category}
-                              </span>
-                            )}
+                      <div className="flex items-start gap-3">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-purple-100 text-purple-700">
+                          <Icon className="h-5 w-5" />
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="text-sm font-bold leading-snug text-[#140d29]">
+                              {subj.name ?? subj.title ?? subj.code}
+                            </p>
+                            <span className="shrink-0 text-xs font-semibold text-slate-500">
+                              {sp.done} / {sp.total}
+                            </span>
+                          </div>
+
+                          <div className="mt-3 flex items-center gap-2.5">
+                            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-purple-100">
+                              <div
+                                className="h-full rounded-full bg-gradient-to-r from-purple-600 to-violet-500 transition-all"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-purple-50 text-purple-600 transition group-hover:bg-purple-600 group-hover:text-white">
+                              <ArrowRight className="h-3.5 w-3.5" />
+                            </span>
                           </div>
                         </div>
-                        <span className="text-[11px] font-medium text-emerald-300 shrink-0">
-                          {sp.done}/{sp.total}
-                        </span>
-                      </div>
-                      <div className="h-1.5 w-full rounded-full bg-[#090611] overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-gradient-to-r from-purple-500 to-emerald-400 transition-all"
-                          style={{ width: `${pct}%` }}
-                        />
                       </div>
                     </button>
                   );
@@ -554,22 +578,23 @@ export default function DashboardPage() {
               </div>
             </div>
 
+            {/* Active Subject Units & Topics */}
             {activeSubject && (
-              <div className="rounded-2xl border border-purple-500/30 bg-[#120c22] p-5 space-y-4">
+              <div className="sb-card p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-lg font-medium text-purple-200">
+                  <h2 className="text-lg font-bold text-[#140d29]">
                     {activeSubject.name ?? activeSubject.title} · Units
                   </h2>
                   <button
                     onClick={() => router.push("/mock-test")}
-                    className="rounded-lg border border-purple-500/30 px-3 py-1 text-xs text-purple-200 hover:bg-purple-500/10"
+                    className="sb-btn-secondary inline-flex items-center gap-1.5 px-4 py-1.5 text-xs"
                   >
-                    Take Subject Mock Test →
+                    Take Subject Mock Test <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                 </div>
 
                 {activeUnits.length === 0 ? (
-                  <p className="text-sm text-zinc-400">
+                  <p className="text-sm text-slate-500">
                     No matching units found for this subject yet.
                   </p>
                 ) : (
@@ -580,14 +605,14 @@ export default function DashboardPage() {
                       return (
                         <div
                           key={unit.id ?? uIdx}
-                          className="rounded-xl border border-purple-500/20 bg-[#0d0819] p-4 space-y-2.5"
+                          className="rounded-2xl border border-purple-100 bg-purple-50/50 p-4 space-y-2.5"
                         >
-                          <p className="font-medium text-zinc-100 text-sm">
+                          <p className="text-sm font-bold text-[#140d29]">
                             {unitNo ? `Unit ${unitNo}: ` : ""}
                             {unit.title ?? unit.name ?? JSON.stringify(unit)}
                           </p>
                           {topics.length > 0 && (
-                            <ul className="space-y-1.5">
+                            <ul className="space-y-2">
                               {topics.map((topic, tIdx) => {
                                 const prog = progressMap[String(topic.id)];
                                 const done = Boolean(prog?.completed);
@@ -602,28 +627,28 @@ export default function DashboardPage() {
                                           subject: activeSubject,
                                         })
                                       }
-                                      className="w-full flex items-center justify-between rounded-lg border border-purple-500/15 bg-[#120c22] px-3 py-2 text-left text-xs text-zinc-200 hover:border-purple-400/50 hover:bg-purple-950/30 transition"
+                                      className="w-full flex items-center justify-between rounded-xl border border-purple-100 bg-white px-4 py-2.5 text-left text-xs font-medium text-slate-800 shadow-2xs transition hover:border-purple-400 hover:bg-purple-50/40"
                                     >
                                       <span className="pr-3">
                                         {topic.title ?? topic.name ?? JSON.stringify(topic)}
                                       </span>
                                       <span className="flex items-center gap-2 shrink-0">
                                         {weak && (
-                                          <span className="rounded-full border border-amber-500/45 bg-amber-950/50 px-2 py-0.5 text-[10px] text-amber-300">
+                                          <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-700">
                                             Needs Revision
                                           </span>
                                         )}
                                         {prog?.quiz_total ? (
-                                          <span className="rounded-full border border-purple-500/30 bg-purple-950/40 px-2 py-0.5 text-[10px] text-purple-200">
+                                          <span className="rounded-full border border-purple-200 bg-purple-50 px-2.5 py-0.5 text-[10px] font-semibold text-purple-700">
                                             {prog.quiz_score ?? 0}/{prog.quiz_total}
                                           </span>
                                         ) : null}
                                         {done && (
-                                          <span className="rounded-full border border-emerald-500/40 bg-emerald-950/50 px-2 py-0.5 text-[10px] text-emerald-300">
+                                          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700">
                                             Done ✓
                                           </span>
                                         )}
-                                        <span className="text-purple-300">
+                                        <span className="font-semibold text-purple-700">
                                           Study →
                                         </span>
                                       </span>
@@ -646,20 +671,20 @@ export default function DashboardPage() {
 
       {/* Manage Subjects Modal */}
       {showSubjectModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-purple-500/35 bg-[#120c22] p-5 space-y-4 max-h-[85vh] flex flex-col">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 backdrop-blur-xs p-4">
+          <div className="w-full max-w-lg rounded-3xl border border-purple-100 bg-white p-6 shadow-2xl space-y-4 max-h-[85vh] flex flex-col">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-base font-semibold text-purple-200">
-                  Manage Semester {data?.semester ?? 4} Subjects
+                <h2 className="text-lg font-bold text-[#140d29]">
+                  Manage Subjects
                 </h2>
-                <p className="text-xs text-zinc-400 mt-0.5">
+                <p className="text-xs text-slate-500 mt-0.5">
                   Uncheck subjects you don&apos;t need right now. You can re-enable them anytime.
                 </p>
               </div>
               <button
                 onClick={() => setShowSubjectModal(false)}
-                className="rounded-lg border border-purple-500/30 px-2.5 py-1 text-xs text-zinc-300 hover:bg-purple-500/10"
+                className="rounded-full border border-slate-200 px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
               >
                 Close
               </button>
@@ -674,7 +699,7 @@ export default function DashboardPage() {
                       prev.map((s) => ({ ...s, selected: true }))
                     )
                   }
-                  className="rounded-lg border border-purple-500/30 px-2.5 py-1 text-[11px] text-purple-200 hover:bg-purple-500/10"
+                  className="sb-btn-secondary px-3 py-1 text-[11px]"
                 >
                   Select All ({subjectPrefs.length})
                 </button>
@@ -688,7 +713,7 @@ export default function DashboardPage() {
                       }))
                     )
                   }
-                  className="rounded-lg border border-purple-500/30 px-2.5 py-1 text-[11px] text-purple-200 hover:bg-purple-500/10"
+                  className="sb-btn-secondary px-3 py-1 text-[11px]"
                 >
                   Theory Subjects Only
                 </button>
@@ -696,22 +721,22 @@ export default function DashboardPage() {
             )}
 
             {prefsError && (
-              <div className="rounded-xl border border-red-500/30 bg-red-950/30 p-3 text-xs text-red-200">
+              <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">
                 {prefsError}
               </div>
             )}
 
             <div className="overflow-y-auto space-y-2 pr-1">
               {loadingPrefs ? (
-                <p className="text-xs text-zinc-400 py-4">Loading subjects...</p>
+                <p className="text-xs text-slate-500 py-4">Loading subjects...</p>
               ) : (
                 subjectPrefs.map((subj) => (
                   <label
                     key={subj.id}
-                    className={`flex items-center justify-between gap-3 rounded-xl border p-3 cursor-pointer transition ${
+                    className={`flex items-center justify-between gap-3 rounded-2xl border p-3.5 cursor-pointer transition ${
                       subj.selected
-                        ? "border-purple-400/50 bg-purple-950/30"
-                        : "border-purple-500/15 bg-[#0d0819] opacity-75"
+                        ? "border-purple-400 bg-purple-50/70"
+                        : "border-slate-200 bg-slate-50/60 opacity-75"
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
@@ -719,14 +744,14 @@ export default function DashboardPage() {
                         type="checkbox"
                         checked={subj.selected}
                         onChange={() => toggleSubjectPref(subj.id)}
-                        className="accent-purple-500 h-4 w-4 shrink-0"
+                        className="accent-purple-600 h-4 w-4 shrink-0"
                       />
                       <div className="min-w-0">
-                        <p className="text-xs font-medium text-zinc-100 truncate">
+                        <p className="text-xs font-semibold text-[#140d29] truncate">
                           {subj.name ?? subj.title ?? subj.code}
                         </p>
                         {subj.code && (
-                          <p className="text-[11px] font-mono text-purple-300">
+                          <p className="text-[11px] font-mono text-purple-700">
                             {subj.code}
                           </p>
                         )}
@@ -734,7 +759,7 @@ export default function DashboardPage() {
                     </div>
                     {subj.category && (
                       <span
-                        className={`rounded-md border px-2 py-0.5 text-[10px] shrink-0 ${categoryBadgeStyle(
+                        className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold shrink-0 ${categoryBadgeStyle(
                           subj.category
                         )}`}
                       >
@@ -746,14 +771,14 @@ export default function DashboardPage() {
               )}
             </div>
 
-            <div className="pt-2 border-t border-purple-500/20 flex items-center justify-between gap-3">
-              <span className="text-[11px] text-zinc-400">
+            <div className="pt-3 border-t border-purple-100 flex items-center justify-between gap-3">
+              <span className="text-xs font-medium text-slate-500">
                 {subjectPrefs.filter((s) => s.selected).length} selected
               </span>
               <button
                 disabled={savingPrefs || loadingPrefs}
                 onClick={saveSubjectPrefs}
-                className="rounded-lg bg-purple-600 hover:bg-purple-500 disabled:opacity-50 px-4 py-2 text-xs font-medium text-white transition"
+                className="sb-btn-primary px-5 py-2 text-xs disabled:opacity-50"
               >
                 {savingPrefs ? "Saving..." : "Save Subjects"}
               </button>
@@ -764,27 +789,27 @@ export default function DashboardPage() {
 
       {/* Full-Screen Topic Study View */}
       {selectedTopic && (
-        <div className="fixed inset-0 z-50 bg-[#090611] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-gradient-to-br from-[#f4f0ff] via-[#faf8ff] to-[#ede7ff] overflow-y-auto">
           <div className="w-full min-h-full p-5 md:p-8 flex flex-col justify-between">
             <div className="w-full max-w-5xl mx-auto space-y-5">
               <div className="flex items-start gap-3">
                 <button
                   onClick={() => setSelectedTopic(null)}
                   aria-label="Back to dashboard"
-                  className="mt-0.5 inline-flex items-center gap-1.5 rounded-lg border border-purple-500/30 bg-[#120c22] px-3 py-1.5 text-xs font-medium text-purple-200 hover:bg-purple-500/15 transition shrink-0"
+                  className="mt-0.5 inline-flex items-center gap-1.5 rounded-full border border-purple-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-purple-800 shadow-xs hover:bg-purple-50 transition shrink-0"
                 >
-                  <span aria-hidden="true">←</span>
+                  <ArrowLeft className="h-3.5 w-3.5" />
                   <span>Back</span>
                 </button>
                 <div className="min-w-0">
-                  <p className="text-xs text-purple-300">
+                  <p className="text-xs font-semibold text-purple-700">
                     {selectedTopic.subject.name ?? selectedTopic.subject.title}
                     {selectedTopic.subject.code ? ` (${selectedTopic.subject.code})` : ""}
                   </p>
-                  <h3 className="text-xl font-semibold text-zinc-100 mt-0.5">
+                  <h3 className="text-xl font-extrabold text-[#140d29] mt-0.5">
                     {selectedTopic.topic.title ?? selectedTopic.topic.name}
                   </h3>
-                  <p className="text-xs text-zinc-400 mt-0.5">
+                  <p className="text-xs text-slate-500 mt-0.5">
                     {selectedTopic.unit.number ?? selectedTopic.unit.unit_number
                       ? `Unit ${selectedTopic.unit.number ?? selectedTopic.unit.unit_number}: `
                       : ""}
@@ -793,23 +818,23 @@ export default function DashboardPage() {
                 </div>
               </div>
 
-              <div className="flex flex-wrap gap-2 border-b border-purple-500/20 pb-3">
+              <div className="flex flex-wrap gap-2 border-b border-purple-200/80 pb-3">
                 <button
                   onClick={() => setActiveTab("notes")}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
                     activeTab === "notes"
-                      ? "bg-purple-600 text-white"
-                      : "text-zinc-300 hover:bg-purple-500/10"
+                      ? "bg-gradient-to-r from-[#5b21b6] to-[#9333ea] text-white shadow-sm"
+                      : "bg-white text-slate-600 border border-purple-100 hover:bg-purple-50"
                   }`}
                 >
                   Study Notes
                 </button>
                 <button
                   onClick={() => setActiveTab("quiz")}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
                     activeTab === "quiz"
-                      ? "bg-purple-600 text-white"
-                      : "text-zinc-300 hover:bg-purple-500/10"
+                      ? "bg-gradient-to-r from-[#5b21b6] to-[#9333ea] text-white shadow-sm"
+                      : "bg-white text-slate-600 border border-purple-100 hover:bg-purple-50"
                   }`}
                 >
                   Practice Quiz
@@ -817,20 +842,20 @@ export default function DashboardPage() {
                 </button>
                 <button
                   onClick={() => setActiveTab("tutor")}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
                     activeTab === "tutor"
-                      ? "bg-purple-600 text-white"
-                      : "text-zinc-300 hover:bg-purple-500/10"
+                      ? "bg-gradient-to-r from-[#5b21b6] to-[#9333ea] text-white shadow-sm"
+                      : "bg-white text-slate-600 border border-purple-100 hover:bg-purple-50"
                   }`}
                 >
                   Ask AI Tutor
                 </button>
                 <button
                   onClick={() => setActiveTab("exam")}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
                     activeTab === "exam"
-                      ? "bg-purple-600 text-white"
-                      : "text-zinc-300 hover:bg-purple-500/10"
+                      ? "bg-gradient-to-r from-[#5b21b6] to-[#9333ea] text-white shadow-sm"
+                      : "bg-white text-slate-600 border border-purple-100 hover:bg-purple-50"
                   }`}
                 >
                   Exam Grader
@@ -838,11 +863,11 @@ export default function DashboardPage() {
               </div>
 
               {(activeTab === "notes" || activeTab === "quiz") && contentLoading && (
-                <p className="text-xs text-zinc-400">Loading topic content...</p>
+                <p className="text-xs text-slate-500">Loading topic content...</p>
               )}
 
               {(activeTab === "notes" || activeTab === "quiz") && contentError && (
-                <div className="rounded-xl border border-red-500/30 bg-red-950/30 p-3 text-xs text-red-200 break-words">
+                <div className="rounded-2xl border border-red-200 bg-red-50 p-3.5 text-xs text-red-700 break-words">
                   {contentError}
                 </div>
               )}
@@ -850,29 +875,29 @@ export default function DashboardPage() {
               {!contentLoading && !contentError && activeTab === "notes" && (
                 content?.notes ? (
                   <div className="space-y-4">
-                    <div className="rounded-xl border border-purple-500/20 bg-[#0d0819] p-4 space-y-2">
+                    <div className="sb-card p-5 space-y-2">
                       <div className="flex items-center justify-between">
-                        <p className="text-xs font-medium text-purple-200">
+                        <p className="text-xs font-bold uppercase tracking-wider text-purple-700">
                           Definition
                         </p>
                         {content.notes.exam_priority && (
-                          <span className="rounded-full border border-purple-400/30 bg-purple-950/50 px-2 py-0.5 text-[10px] text-purple-200">
+                          <span className="rounded-full border border-purple-200 bg-purple-50 px-2.5 py-0.5 text-[10px] font-semibold text-purple-700">
                             {content.notes.exam_priority} Priority
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-zinc-300 leading-relaxed">
+                      <p className="text-sm text-slate-700 leading-relaxed">
                         {content.notes.definition}
                       </p>
                     </div>
 
                     {Array.isArray(content.notes.key_points) &&
                       content.notes.key_points.length > 0 && (
-                        <div className="rounded-xl border border-purple-500/20 bg-[#0d0819] p-4 space-y-2">
-                          <p className="text-xs font-medium text-purple-200">
+                        <div className="sb-card p-5 space-y-2">
+                          <p className="text-xs font-bold uppercase tracking-wider text-purple-700">
                             Key Points
                           </p>
-                          <ul className="space-y-1.5 list-disc pl-4 text-xs text-zinc-300">
+                          <ul className="space-y-1.5 list-disc pl-5 text-sm text-slate-700">
                             {content.notes.key_points.map((pt, i) => (
                               <li key={i}>{pt}</li>
                             ))}
@@ -881,20 +906,20 @@ export default function DashboardPage() {
                       )}
 
                     {content.notes.worked_example && (
-                      <div className="rounded-xl border border-purple-500/20 bg-[#0d0819] p-4 space-y-2">
-                        <p className="text-xs font-medium text-purple-200">
+                      <div className="sb-card p-5 space-y-2">
+                        <p className="text-xs font-bold uppercase tracking-wider text-purple-700">
                           Worked Example
                         </p>
-                        <p className="text-xs text-zinc-300 leading-relaxed whitespace-pre-line">
+                        <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">
                           {content.notes.worked_example}
                         </p>
                       </div>
                     )}
                   </div>
                 ) : (
-                  <div className="rounded-xl border border-purple-500/20 bg-[#0d0819] p-4 text-xs text-zinc-400 space-y-1.5">
+                  <div className="sb-card p-5 text-xs text-slate-600 space-y-1.5">
                     <p>No pre-seeded study notes approved for this topic yet.</p>
-                    <p className="text-purple-300">
+                    <p className="text-purple-700">
                       You can still use <strong>Ask AI Tutor</strong>, <strong>Use My Files</strong>, and{" "}
                       <strong>Exam Grader</strong> for this topic right now.
                     </p>
@@ -913,22 +938,22 @@ export default function DashboardPage() {
                       return (
                         <div
                           key={q.id}
-                          className="rounded-xl border border-purple-500/20 bg-[#0d0819] p-4 space-y-3"
+                          className="sb-card p-5 space-y-3"
                         >
-                          <p className="text-xs font-medium text-zinc-100 leading-relaxed">
+                          <p className="text-sm font-semibold text-[#140d29] leading-relaxed">
                             {qIdx + 1}. {q.question}
                           </p>
-                          <div className="space-y-1.5">
+                          <div className="space-y-2">
                             {q.options.map((opt, optIdx) => {
                               let style =
-                                "border-purple-500/20 bg-[#120c22] text-zinc-300 hover:border-purple-400/50";
+                                "border-purple-100 bg-purple-50/40 text-slate-800 hover:border-purple-400 hover:bg-purple-50";
                               if (isAnswered) {
                                 if (optIdx === q.correct_index) {
                                   style =
-                                    "border-emerald-500/60 bg-emerald-950/40 text-emerald-200";
+                                    "border-emerald-400 bg-emerald-50 text-emerald-800 font-semibold";
                                 } else if (optIdx === chosen) {
                                   style =
-                                    "border-red-500/60 bg-red-950/40 text-red-200";
+                                    "border-red-400 bg-red-50 text-red-700 font-semibold";
                                 }
                               }
                               return (
@@ -938,7 +963,7 @@ export default function DashboardPage() {
                                   onClick={() =>
                                     setAnswers((prev) => ({ ...prev, [q.id]: optIdx }))
                                   }
-                                  className={`w-full text-left rounded-lg border px-3 py-2 text-xs transition ${style}`}
+                                  className={`w-full text-left rounded-xl border px-4 py-2.5 text-xs transition ${style}`}
                                 >
                                   {opt}
                                 </button>
@@ -947,8 +972,8 @@ export default function DashboardPage() {
                           </div>
                           {isAnswered && (
                             <p
-                              className={`text-[11px] leading-relaxed ${
-                                isCorrect ? "text-emerald-300" : "text-red-300"
+                              className={`text-xs leading-relaxed font-medium ${
+                                isCorrect ? "text-emerald-700" : "text-red-600"
                               }`}
                             >
                               {isCorrect ? "Correct! " : "Not quite. "}
@@ -969,14 +994,14 @@ export default function DashboardPage() {
                             "Quiz score saved."
                           )
                         }
-                        className="w-full rounded-lg border border-purple-400/40 bg-purple-950/40 hover:bg-purple-900/40 px-4 py-2 text-xs font-medium text-purple-100 transition disabled:opacity-50"
+                        className="sb-btn-secondary w-full py-2.5 text-xs disabled:opacity-50"
                       >
                         {savingProgress ? "Saving Score..." : "Save Quiz Score"}
                       </button>
                     )}
                   </div>
                 ) : (
-                  <div className="rounded-xl border border-purple-500/20 bg-[#0d0819] p-4 text-xs text-zinc-400">
+                  <div className="sb-card p-5 text-xs text-slate-600">
                     No approved quiz questions available for this topic yet.
                   </div>
                 )
@@ -997,7 +1022,7 @@ export default function DashboardPage() {
               )}
             </div>
 
-            <div className="w-full max-w-5xl mx-auto pt-4 border-t border-purple-500/20 mt-6 space-y-2">
+            <div className="w-full max-w-5xl mx-auto pt-4 border-t border-purple-200/80 mt-6 space-y-2">
               <button
                 disabled={savingProgress}
                 onClick={() =>
@@ -1006,10 +1031,10 @@ export default function DashboardPage() {
                     !isSelectedCompleted
                   )
                 }
-                className={`w-full rounded-lg px-4 py-2.5 text-sm font-medium transition disabled:opacity-50 ${
+                className={`w-full rounded-full px-4 py-3 text-sm font-semibold transition disabled:opacity-50 ${
                   isSelectedCompleted
-                    ? "border border-emerald-500/50 bg-emerald-950/50 text-emerald-200 hover:bg-emerald-900/50"
-                    : "bg-purple-600 hover:bg-purple-500 text-white"
+                    ? "border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                    : "sb-btn-primary"
                 }`}
               >
                 {savingProgress
@@ -1019,7 +1044,7 @@ export default function DashboardPage() {
                     : "Mark as Completed"}
               </button>
               {progressMessage && (
-                <p className="text-xs text-center text-emerald-300">
+                <p className="text-xs text-center font-medium text-emerald-700">
                   {progressMessage}
                 </p>
               )}
@@ -1027,6 +1052,6 @@ export default function DashboardPage() {
           </div>
         </div>
       )}
-    </main>
+    </AppShell>
   );
 }

@@ -38,14 +38,14 @@ function formatUnits(doc: StudentFile): string {
 
 function typeBadgeClass(fileType?: string): string {
   const ft = (fileType || "pdf").toLowerCase();
-  if (ft === "pdf") return "border-red-500/40 bg-red-950/40 text-red-200";
-  if (ft === "pptx") return "border-amber-500/40 bg-amber-950/40 text-amber-200";
+  if (ft === "pdf") return "border-red-500/40 bg-red-950/40 text-red-700";
+  if (ft === "pptx") return "border-amber-500/40 bg-amber-950/40 text-amber-800";
   if (ft === "docx") return "border-sky-500/40 bg-sky-950/40 text-sky-200";
   if (ft === "xlsx" || ft === "csv")
-    return "border-emerald-500/40 bg-emerald-950/40 text-emerald-200";
+    return "border-emerald-500/40 bg-emerald-950/40 text-emerald-800";
   if (ft === "image")
     return "border-fuchsia-500/40 bg-fuchsia-950/40 text-fuchsia-200";
-  return "border-purple-500/40 bg-purple-950/40 text-purple-200";
+  return "border-purple-500/40 bg-purple-100/80 text-purple-800";
 }
 
 export default function MyFilesPage() {
@@ -166,33 +166,33 @@ export default function MyFilesPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#090611] text-zinc-100 p-6 md:p-10">
+    <main className="min-h-screen bg-[#f6f3ff] text-[#140d29] p-6 md:p-10">
       <div className="max-w-3xl mx-auto space-y-6">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold text-purple-200">
+            <h1 className="text-2xl font-semibold text-purple-800">
               My Study Files (Private RAG)
             </h1>
-            <p className="text-sm text-zinc-400">
+            <p className="text-sm text-slate-500">
               Upload PDFs, PowerPoint slides, Word docs, Excel/CSV sheets, images, or code notes for cited AI Tutor answers
             </p>
           </div>
           <button
             onClick={() => router.push("/dashboard")}
-            className="rounded-lg border border-purple-500/30 px-3.5 py-1.5 text-xs text-purple-200 hover:bg-purple-500/10"
+            className="rounded-lg border border-purple-200 px-3.5 py-1.5 text-xs text-purple-800 hover:bg-purple-500/10"
           >
             ← Dashboard
           </button>
         </header>
 
         {/* Upload Card */}
-        <section className="rounded-2xl border border-purple-500/25 bg-[#120c22] p-5 space-y-4">
+        <section className="rounded-2xl border border-purple-500/25 bg-white p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-1">
-              <h2 className="text-sm font-semibold text-purple-200">
+              <h2 className="text-sm font-semibold text-purple-800">
                 Upload Study File ({files.length}/{MAX_FILES} used)
               </h2>
-              <p className="text-xs text-zinc-400">
+              <p className="text-xs text-slate-500">
                 Max 5 MB · Supports PDF, PPTX, DOCX, XLSX, CSV, PNG/JPG/WEBP images &amp; TXT/MD/code files
               </p>
               <p className="text-[11px] text-zinc-500">
@@ -223,37 +223,37 @@ export default function MyFilesPage() {
           </div>
 
           {statusMsg && (
-            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/30 p-3 text-xs text-emerald-200">
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-50 p-3 text-xs text-emerald-800">
               {statusMsg}
             </div>
           )}
 
           {error && (
-            <div className="rounded-xl border border-red-500/30 bg-red-950/30 p-3 text-xs text-red-200">
+            <div className="rounded-xl border border-red-500/30 bg-red-50 p-3 text-xs text-red-700">
               {error}
             </div>
           )}
         </section>
 
         {/* Indexed File List */}
-        <section className="rounded-2xl border border-purple-500/25 bg-[#120c22] p-5 space-y-3">
-          <h2 className="text-sm font-semibold text-purple-200">
+        <section className="rounded-2xl border border-purple-500/25 bg-white p-5 space-y-3">
+          <h2 className="text-sm font-semibold text-purple-800">
             Indexed Files
           </h2>
 
           {loading ? (
-            <p className="text-xs text-zinc-400">Loading your files...</p>
+            <p className="text-xs text-slate-500">Loading your files...</p>
           ) : files.length === 0 ? (
-            <p className="text-xs text-zinc-400">
+            <p className="text-xs text-slate-500">
               No files uploaded yet. Upload slides, notes, spreadsheets, or whiteboard photos above, then enable{" "}
-              <span className="text-purple-300">Use My Files</span> inside any topic&apos;s Ask AI Tutor tab.
+              <span className="text-purple-700">Use My Files</span> inside any topic&apos;s Ask AI Tutor tab.
             </p>
           ) : (
             <ul className="space-y-2.5">
               {files.map((doc) => (
                 <li
                   key={doc.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-purple-500/20 bg-[#0d0819] p-3.5"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-purple-100 bg-purple-50/70 p-3.5"
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex items-center gap-2">
@@ -264,11 +264,11 @@ export default function MyFilesPage() {
                       >
                         {doc.file_type || "pdf"}
                       </span>
-                      <p className="text-xs font-medium text-zinc-100 truncate">
+                      <p className="text-xs font-medium text-[#140d29] truncate">
                         {doc.filename}
                       </p>
                     </div>
-                    <p className="text-[11px] text-zinc-400">
+                    <p className="text-[11px] text-slate-500">
                       {formatUnits(doc)} · {doc.chunk_count} indexed chunks ·{" "}
                       {formatBytes(doc.file_size_bytes)}
                     </p>
