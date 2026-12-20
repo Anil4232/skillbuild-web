@@ -139,6 +139,8 @@ export default function HomePage() {
   const [otpCode, setOtpCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   // Create account (post-Google) state
   const [username, setUsername] = useState("");
@@ -278,7 +280,12 @@ export default function HomePage() {
         type: "recovery",
       });
       if (verErr) {
-        setError(verErr.message);
+        const msg = verErr.message.toLowerCase();
+        if (msg.includes("token") || msg.includes("expired") || msg.includes("invalid")) {
+          setError("Incorrect or expired OTP. Please check the 6-digit code and try again.");
+        } else {
+          setError(verErr.message);
+        }
         return;
       }
       setNotice("OTP verified. Set your new password below.");
@@ -673,7 +680,12 @@ export default function HomePage() {
                         type="button"
                         onClick={() => {
                           resetMessages();
-                          setResetEmail(loginEmail);
+                          const trimmed = loginEmail.trim();
+                          if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+                            setError("Please enter a valid email address above first, then click Forgot password.");
+                            return;
+                          }
+                          setResetEmail(trimmed);
                           setView("forgot-email");
                         }}
                         className="text-xs font-medium text-purple-700 hover:underline"
@@ -722,18 +734,14 @@ export default function HomePage() {
                       <ArrowLeft className="h-3.5 w-3.5" /> Back
                     </button>
                   </div>
-                  <p className="text-xs text-slate-500">
-                    Enter your registered email and we&apos;ll send a 6-digit
-                    OTP to reset your password.
-                  </p>
-                  <input
-                    type="email"
-                    required
-                    value={resetEmail}
-                    onChange={(e) => setResetEmail(e.target.value)}
-                    placeholder="you@example.com"
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm text-slate-900 outline-none focus:border-purple-600 focus:bg-white focus:ring-4 focus:ring-purple-600/10"
-                  />
+                  <div className="rounded-2xl border border-purple-100 bg-purple-50/60 px-4 py-3 text-sm text-slate-700">
+                    <p className="text-xs text-slate-500">
+                      We will send a 6-digit OTP to this email:
+                    </p>
+                    <p className="mt-1 font-semibold text-purple-900 break-all">
+                      {resetEmail}
+                    </p>
+                  </div>
                   <button
                     type="submit"
                     disabled={busy}
@@ -793,29 +801,49 @@ export default function HomePage() {
                     <label className="text-xs font-medium text-slate-600">
                       New Password
                     </label>
-                    <input
-                      type="password"
-                      required
-                      minLength={6}
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="Minimum 6 characters"
-                      className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm text-slate-900 outline-none focus:border-purple-600 focus:bg-white focus:ring-4 focus:ring-purple-600/10"
-                    />
+                    <div className="relative">
+                      <input
+                        type={showNewPassword ? "text" : "password"}
+                        required
+                        minLength={6}
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="Minimum 6 characters"
+                        className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 px-4 py-3 pr-11 text-sm text-slate-900 outline-none focus:border-purple-600 focus:bg-white focus:ring-4 focus:ring-purple-600/10"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowNewPassword((prev) => !prev)}
+                        aria-label={showNewPassword ? "Hide password" : "Show password"}
+                        className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                      >
+                        {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
                   </div>
                   <div className="space-y-1.5">
                     <label className="text-xs font-medium text-slate-600">
                       Confirm Password
                     </label>
-                    <input
-                      type="password"
-                      required
-                      minLength={6}
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="Re-enter new password"
-                      className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm text-slate-900 outline-none focus:border-purple-600 focus:bg-white focus:ring-4 focus:ring-purple-600/10"
-                    />
+                    <div className="relative">
+                      <input
+                        type={showConfirmPassword ? "text" : "password"}
+                        required
+                        minLength={6}
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Re-enter new password"
+                        className="w-full rounded-2xl border border-slate-200 bg-slate-50/50 px-4 py-3 pr-11 text-sm text-slate-900 outline-none focus:border-purple-600 focus:bg-white focus:ring-4 focus:ring-purple-600/10"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmPassword((prev) => !prev)}
+                        aria-label={showConfirmPassword ? "Hide password" :"Show password"}
+                        className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                      >
+                        {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
                   </div>
                   <button
                     type="submit"
