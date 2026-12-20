@@ -23,14 +23,26 @@ export function setUserGeminiKey(key: string): void {
 }
 
 export const login = () =>
-  supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: typeof window !== "undefined" ? window.location.origin : undefined } });
+  supabase.auth.signInWithOAuth({
+    provider: "google",
+    options: {
+      redirectTo:
+        typeof window !== "undefined" ? window.location.origin : undefined,
+    },
+  });
 
 export async function api(path: string, options: RequestInit = {}) {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   const userGeminiKey = getUserGeminiKey();
+  const isFormData =
+    typeof FormData !== "undefined" && options.body instanceof FormData;
 
-  return fetch(`${process.env.NEXT_PUBLIC_API_URL}${path}`, { ...options, headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  return fetch(`${process.env.NEXT_PUBLIC_API_URL}${path}`, {
+    ...options,
+    headers: {
+      ...(!isFormData ? { "Content-Type": "application/json" } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(userGeminiKey ? { "X-User-Gemini-Key": userGeminiKey } : {}),
       ...(options.headers ?? {}),
     },

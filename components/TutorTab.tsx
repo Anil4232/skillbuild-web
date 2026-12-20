@@ -4,6 +4,12 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
 
+type Citation = {
+  filename: string;
+  page_number: number;
+  similarity?: number;
+};
+
 type TutorMsg = {
   id: string;
   role: "user" | "assistant";
@@ -12,7 +18,14 @@ type TutorMsg = {
   provider?: string | null;
   model?: string | null;
   cached?: boolean;
+  citations?: Citation[];
   created_at?: string;
+};
+
+type StudentDoc = {
+  id: string;
+  filename: string;
+  page_count: number;
 };
 
 type TutorTabProps = {
@@ -133,6 +146,11 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
 
+  // Phase 6: Private RAG PDF state
+  const [docs, setDocs] = useState<StudentDoc[]>([]);
+  const [useMyPdfs, setUseMyPdfs] = useState(false);
+  const [selectedDocId, setSelectedDocId] = useState<string>("all");
+
   const [reportingId, setReportingId] = useState<string | null>(null);
   const [reportReason, setReportReason] = useState("");
   const [reportedIds, setReportedIds] = useState<Record<string, boolean>>({});
@@ -141,25 +159,34 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
 
   useEffect(() => {
     let active = true;
-    async function loadHistory() {
+    async function loadData() {
       setLoadingHistory(true);
       setError("");
       try {
-        const res = await api(`/tutor/history/${topicId}`);
+        const [histRes, docsRes] = await Promise.all([
+          api(`/tutor/history/${topicId}`),
+          api("/documents"),
+        ]);
         if (!active) return;
-        if (res.ok) {
-          const data = await res.json();
+
+        if (histRes.ok) {
+          const data = await histRes.json();
           setMessages(data.messages ?? []);
         } else {
-          setError(`Could not load chat history (${res.status})`);
+          setError(`Could not load chat history (${histRes.status})`);
+        }
+
+        if (docsRes.ok) {
+          const dJson = await docsRes.json();
+          setDocs(dJson.documents ?? []);
         }
       } catch (e) {
-        if (active) setError(e instanceof Error ? e.message : "Failed to load history");
+        if (active) setError(e instanceof Error ? e.message : "Failed to load tutor");
       } finally {
         if (active) setLoadingHistory(false);
       }
     }
-    loadHistory();
+    loadData();
     return () => {
       active = false;
     };
@@ -183,6 +210,8 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
       { id: tempUserId, role: "user", content: q, mode },
     ]);
 
+    const ragActive = useMyPdfs && docs.length > 0;
+
     try {
       const res = await api("/tutor/messages", {
         method: "POST",
@@ -191,6 +220,9 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
           question: q,
           mode,
           just_explain: mode === "beginner" ? justExplain : false,
+          use_my_pdfs: ragActive,
+          document_ids:
+            ragActive && selectedDocId !== "all" ? [selectedDocId] : null,
         }),
       });
 
@@ -219,6 +251,7 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
           provider: data.provider,
           model: data.model,
           cached: Boolean(data.cached),
+          citations: Array.isArray(data.citations) ? data.citations : [],
         },
       ]);
     } catch (e) {
@@ -250,7 +283,7 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
 
   return (
     <div className="flex flex-col space-y-3">
-      {/* Mode Controls */}
+      {/* Mode & Private PDF RAG Controls */}
       <div className="rounded-xl border border-purple-500/20 bg-[#0d0819] p-3 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex gap-1.5">
@@ -291,6 +324,49 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
           )}
         </div>
 
+        {/* Private PDF RAG Row */}
+        <div className="pt-2 border-t border-purple-500/15 flex flex-wrap items-center justify-between gap-2">
+          {docs.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-1.5 text-[11px] text-purple-200 cursor-pointer font-medium">
+                <input
+                  type="checkbox"
+                  checked={useMyPdfs}
+                  onChange={(e) => setUseMyPdfs(e.target.checked)}
+                  className="accent-purple-500"
+                />
+                Use My PDFs
+              </label>
+
+              {useMyPdfs && (
+                <select
+                  value={selectedDocId}
+                  onChange={(e) => setSelectedDocId(e.target.value)}
+                  className="max-w-[200px] rounded-md border border-purple-500/30 bg-[#090611] px-2 py-0.5 text-[11px] text-zinc-200"
+                >
+                  <option value="all">All PDFs ({docs.length})</option>
+                  {docs.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.filename}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          ) : (
+            <span className="text-[11px] text-zinc-400">
+              No private PDFs uploaded yet
+            </span>
+          )}
+
+          <Link
+            href="/pdfs"
+            className="text-[11px] text-purple-300 hover:text-purple-200 underline"
+          >
+            {docs.length > 0 ? "Manage PDFs" : "Upload PDF →"}
+          </Link>
+        </div>
+
         <p className="text-[11px] text-zinc-400">
           Topic-grounded tutor for <span className="text-purple-300">{topicName}</span>.
           Avoid sharing personal details (phone, roll no., email).
@@ -298,7 +374,7 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
       </div>
 
       {/* Chat Thread */}
-      <div className="rounded-xl border border-purple-500/20 bg-[#0d0819] p-3 min-h-[260px] max-h-[380px] overflow-y-auto space-y-3">
+      <div className="rounded-xl border border-purple-500/20 bg-[#0d0819] p-3 min-h-[250px] max-h-[370px] overflow-y-auto space-y-3">
         {loadingHistory ? (
           <p className="text-xs text-zinc-400">Loading previous doubts...</p>
         ) : messages.length === 0 ? (
@@ -348,8 +424,24 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
                     <FormattedMessage content={msg.content} />
                   )}
 
+                  {!isUser && msg.citations && msg.citations.length > 0 && (
+                    <div className="mt-2.5 pt-2 border-t border-purple-500/15 flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-medium text-emerald-300">
+                        Cited from your PDFs:
+                      </span>
+                      {msg.citations.map((c, idx) => (
+                        <span
+                          key={`${c.filename}-${c.page_number}-${idx}`}
+                          className="rounded-md border border-emerald-500/35 bg-emerald-950/40 px-1.5 py-0.5 font-mono text-[10px] text-emerald-200"
+                        >
+                          {c.filename}, p. {c.page_number}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
                   {!isUser && (
-                    <div className="mt-2.5 pt-2 border-t border-purple-500/15 flex items-center justify-between gap-2 text-[10px] text-zinc-400">
+                    <div className="mt-2 pt-2 border-t border-purple-500/15 flex items-center justify-between gap-2 text-[10px] text-zinc-400">
                       <span className="truncate">
                         {badge ? `via ${badge}` : "AI Tutor"}
                       </span>
@@ -397,7 +489,9 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
 
         {sending && (
           <div className="rounded-xl border border-purple-500/20 bg-[#120c22] px-3.5 py-2.5 text-xs text-purple-300 animate-pulse">
-            Thinking...
+            {useMyPdfs && docs.length > 0
+              ? "Searching your PDFs & preparing cited answer..."
+              : "Thinking..."}
           </div>
         )}
         <div ref={bottomRef} />
@@ -427,7 +521,11 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
           value={question}
           disabled={sending}
           onChange={(e) => setQuestion(e.target.value)}
-          placeholder="Ask a doubt about this topic..."
+          placeholder={
+            useMyPdfs && docs.length > 0
+              ? "Ask a question from your uploaded PDFs..."
+              : "Ask a doubt about this topic..."
+          }
           className="flex-1 rounded-lg border border-purple-500/30 bg-[#090611] px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-purple-400 focus:outline-none"
         />
         <button

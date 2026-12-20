@@ -226,6 +226,12 @@ export default function DashboardPage() {
               </button>
             )}
             <button
+              onClick={() => router.push("/pdfs")}
+              className="rounded-lg border border-purple-500/30 px-3 py-1.5 text-xs text-purple-200 hover:bg-purple-500/10"
+            >
+              My PDFs
+            </button>
+            <button
               onClick={() => router.push("/settings")}
               className="rounded-lg border border-purple-500/30 px-3 py-1.5 text-xs text-purple-200 hover:bg-purple-500/10"
             >
