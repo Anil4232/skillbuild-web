@@ -89,9 +89,15 @@ export default function SettingsPage() {
     setBusy("signout");
     try {
       await supabase.auth.signOut({ scope: "local" });
-    } catch {
-      // Ignore network sign-out errors
-    }
+    } catch {}
+    try {
+      for (const k of Object.keys(localStorage)) {
+        if (k.startsWith("sb-")) localStorage.removeItem(k);
+      }
+      for (const k of Object.keys(sessionStorage)) {
+        if (k.startsWith("sb-")) sessionStorage.removeItem(k);
+      }
+    } catch {}
     window.location.replace("/");
   }
 

@@ -102,14 +102,36 @@ export default function AppShell({
     localStorage.setItem("sb_lang", nextLang);
   }
 
+  const [signingOut, setSigningOut] = useState(false);
+
   async function handleSignOut() {
-    await supabase.auth.signOut();
-    router.push("/");
+    setSigningOut(true);
+    try {
+      await supabase.auth.signOut({ scope: "local" });
+    } catch {}
+    try {
+      for (const k of Object.keys(localStorage)) {
+        if (k.startsWith("sb-")) localStorage.removeItem(k);
+      }
+      for (const k of Object.keys(sessionStorage)) {
+        if (k.startsWith("sb-")) sessionStorage.removeItem(k);
+      }
+    } catch {}
+    window.location.replace("/");
   }
 
   function isActive(href: string) {
     if (href === "/dashboard") return pathname === "/dashboard";
     return pathname === href || pathname?.startsWith(`${href}/`);
+  }
+  if (signingOut) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-[#f4f0ff] via-[#faf8ff] to-[#ede7ff] px-4">
+        <div className="w-full max-w-sm rounded-3xl border border-purple-100 bg-white p-8 text-center shadow-lg">
+          <p className="text-sm font-semibold text-purple-800">Signing out...</p>
+        </div>
+      </div>
+    );
   }
 
   if (focusMode) {
