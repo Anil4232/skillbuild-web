@@ -38,7 +38,7 @@ type TutorTabProps = {
 
 const QUICK_PROMPTS = [
   "Explain this simply with an example",
-  "Give a 5-mark R23 exam answer",
+  "Give a 5-mark exam answer",
   "Explain this in simple Telugu + English",
   "Give me 1 practice problem with a hint",
 ];
@@ -51,8 +51,55 @@ function formatCitationChip(c: Citation): string {
   return `${c.filename}, ${ulabel} ${c.page_number}`;
 }
 
+function cleanLatexSegment(expr: string): string {
+  return expr
+    .replace(/\\(?:text|mathrm|mathbf|mathit|operatorname)\{([^}]*)\}/g, "$1")
+    .replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, "($1)/($2)")
+    .replace(/\\sqrt\{([^}]*)\}/g, "\u221a($1)")
+    .replace(/\\times\b/g, "\u00d7")
+    .replace(/\\cdot\b/g, "\u00b7")
+    .replace(/\\le\b|\\leq\b/g, "\u2264")
+    .replace(/\\ge\b|\\geq\b/g, "\u2265")
+    .replace(/\\ne\b|\\neq\b/g, "\u2260")
+    .replace(/\\approx\b/g, "\u2248")
+    .replace(/\\pm\b/g, "\u00b1")
+    .replace(/\\rightarrow\b|\\to\b/g, "\u2192")
+    .replace(/\\infty\b/g, "\u221e")
+    .replace(/\\sum\b/g, "\u2211")
+    .replace(/\\alpha\b/g, "\u03b1")
+    .replace(/\\beta\b/g, "\u03b2")
+    .replace(/\\theta\b/g, "\u03b8")
+    .replace(/\\lambda\b/g, "\u03bb")
+    .replace(/\\mu\b/g, "\u03bc")
+    .replace(/\\sigma\b/g, "\u03c3")
+    .replace(/\\pi\b/g, "\u03c0")
+    .replace(/\\(log|ln|sin|cos|tan|min|max|arg\s*max|arg\s*min)\b/g, "$1")
+    .replace(/([_^])\{([^}]*)\}/g, "$1$2")
+    .replace(/\\([a-zA-Z]+)/g, "$1")
+    .trim();
+}
+
+function cleanInlineMath(text: string): string {
+  return text
+    .split(/(`[^`]+`)/g)
+    .map((part) => {
+      if (part.startsWith("`") && part.endsWith("`")) return part;
+      return part
+        .replace(/\$\$([^$\n]+?)\$\$/g, (_, expr: string) => cleanLatexSegment(expr))
+        .replace(
+          /\$(?!\s)([^$\n]+?)(?<!\s)\$/g,
+          (full: string, expr: string) => {
+            if (/^\d[\d,.]*$/.test(expr.trim())) return full;
+            return cleanLatexSegment(expr);
+          }
+        );
+    })
+    .join("");
+}
+
 function renderInline(text: string) {
-  const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g);
+  const cleaned = cleanInlineMath(text);
+  const tokens = cleaned.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g);
   return tokens.map((tok, idx) => {
     if (tok.startsWith("**") && tok.endsWith("**") && tok.length > 4) {
       return (
@@ -115,6 +162,9 @@ function FormattedMessage({ content }: { content: string }) {
             {lines.map((line, lIdx) => {
               const trimmed = line.trim();
               if (!trimmed) return <div key={lIdx} className="h-1" />;
+              if (/^[-*_]{3,}$/.test(trimmed)) {
+                return <hr key={lIdx} className="my-2 border-purple-200/80" />;
+              }
               if (/^#{1,3}\s+/.test(trimmed)) {
                 return (
                   <p key={lIdx} className="font-semibold text-purple-800 pt-1">
@@ -318,7 +368,7 @@ export default function TutorTab({ topicId, topicName }: TutorTabProps) {
                   : "border border-purple-500/25 text-slate-700 hover:bg-purple-500/10"
               }`}
             >
-              Exam Answer (R23)
+              Exam Answer
             </button>
           </div>
 

@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { supabase } from "@/lib/api";
+import SiteNoticeBanner from "@/components/SiteNoticeBanner";
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -138,6 +139,7 @@ export default function AppShell({
     return (
       <div className="min-h-screen bg-gradient-to-br from-[#f4f0ff] via-[#faf8ff] to-[#ede7ff] text-[#140d29]">
         <main className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-8">
+          <SiteNoticeBanner />
           {children}
         </main>
       </div>
@@ -317,6 +319,7 @@ export default function AppShell({
 
         {/* Page Content (extra bottom padding on mobile for bottom nav) */}
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 pb-24 sm:px-8 lg:py-8 lg:pb-10">
+          <SiteNoticeBanner />
           {children}
         </main>
       </div>
