@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "skillbuild · R23 B.Tech Study Platform",
+  title: "SkillBuild",
   description: "AI-powered R23 B.Tech study notes, practice quizzes, and guided tutor",
 };
 
