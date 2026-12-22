@@ -10,8 +10,11 @@
       <stop offset="100%" stop-color="#7c3aed" />
     </linearGradient>
   </defs>
-  <path d="M32 10L58 24L32 38L6 24L32 10Z" fill="url(#capGrad)" />
-  <path d="M16 34L32 42.5L48 34V46.5C48 51 41 55 32 55C23 55 16 51 16 46.5V34Z" fill="url(#capGrad)" />
-  <rect x="51" y="24.5" width="4" height="24" rx="2" fill="url(#tasselGrad)" />
-  <circle cx="53" cy="50.5" r="3.8" fill="url(#tasselGrad)" />
+  <rect x="1" y="1" width="62" height="62" rx="15" fill="#ffffff" stroke="#e9d5ff" stroke-width="1.5" />
+  <g transform="translate(6.4 6) scale(0.8)">
+    <path d="M32 10L58 24L32 38L6 24L32 10Z" fill="url(#capGrad)" />
+    <path d="M16 34L32 42.5L48 34V46.5C48 51 41 55 32 55C23 55 16 51 16 46.5V34Z" fill="url(#capGrad)" />
+    <rect x="51" y="24.5" width="4" height="24" rx="2" fill="url(#tasselGrad)" />
+    <circle cx="53" cy="50.5" r="3.8" fill="url(#tasselGrad)" />
+  </g>
 </svg>
