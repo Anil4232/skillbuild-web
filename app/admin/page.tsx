@@ -110,9 +110,9 @@ type TutorReport = {
 };
 
 function formatTime(iso?: string | null): string {
-  if (!iso) return "?";
+  if (!iso) return "\u2014";
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "?";
+  if (Number.isNaN(d.getTime())) return "\u2014";
   return d.toLocaleString(undefined, {
     month: "short",
     day: "numeric",
@@ -241,10 +241,10 @@ function FormattedMarkdown({ content }: { content: string }) {
           }
 
           // Bullet points
-          if (/^[-*?]\s+/.test(trimmed)) {
+          if (/^[-*\u2022]\s+/.test(trimmed)) {
             const listItems: string[] = [];
-            while (i < lines.length && /^[-*?]\s+/.test(lines[i].trim())) {
-              listItems.push(lines[i].trim().replace(/^[-*?]\s+/, ""));
+            while (i < lines.length && /^[-*\u2022]\s+/.test(lines[i].trim())) {
+              listItems.push(lines[i].trim().replace(/^[-*\u2022]\s+/, ""));
               i += 1;
             }
             nodes.push(
@@ -413,7 +413,7 @@ export default function AdminPage() {
       }
       const data = await res.json();
       if (data.reviewed === 0) {
-        setNotice("AI Manager check complete ? no pending drafts found.");
+        setNotice("AI Manager check complete \u2014 no pending drafts found.");
       } else {
         setNotice(
           `AI Manager reviewed ${data.reviewed} topic(s): ${data.approved} approved, ${data.edited_and_approved} edited & approved, ${data.escalated} escalated.`
@@ -550,7 +550,7 @@ export default function AdminPage() {
               {stats?.accounts.total_auth ?? 0}
             </p>
             <p className="mt-1 text-xs text-zinc-500">
-              Onboarded: <span className="font-semibold text-zinc-700">{stats?.accounts.onboarded ?? 0}</span> ? Active (7d):{" "}
+              Onboarded: <span className="font-semibold text-zinc-700">{stats?.accounts.onboarded ?? 0}</span> &middot; Active (7d):{" "}
               <span className="font-semibold text-zinc-700">{stats?.accounts.active_7d ?? 0}</span>
             </p>
           </div>
@@ -564,7 +564,7 @@ export default function AdminPage() {
             </div>
             <p className="mt-2 text-3xl font-bold text-[#3b0764]">{totalActivity7d}</p>
             <p className="mt-1 text-xs text-zinc-500">
-              Tutor {stats?.activity_7d.tutor_questions ?? 0} ? Mocks {stats?.activity_7d.mock_tests ?? 0} ? Exams{" "}
+              Tutor {stats?.activity_7d.tutor_questions ?? 0} &middot; Mocks {stats?.activity_7d.mock_tests ?? 0} &middot; Exams{" "}
               {stats?.activity_7d.graded_exams ?? 0}
             </p>
           </div>
@@ -601,7 +601,7 @@ export default function AdminPage() {
               {stats?.rag.total_documents ?? 0}
             </p>
             <p className="mt-1 text-xs text-zinc-500">
-              {stats?.rag.total_size_mb ?? 0} MB ? {stats?.rag.total_chunks ?? 0} chunks ?{" "}
+              {stats?.rag.total_size_mb ?? 0} MB &middot; {stats?.rag.total_chunks ?? 0} chunks &middot;{" "}
               <span
                 className={
                   (stats?.rag.failed_parses ?? 0) > 0 ? "font-semibold text-red-600" : "text-zinc-500"
@@ -697,7 +697,7 @@ export default function AdminPage() {
                   value={siteNotice}
                   onChange={(e) => setSiteNotice(e.target.value)}
                   maxLength={240}
-                  placeholder="e.g., High exam traffic ? replies may take a few seconds"
+                  placeholder={"e.g., High exam traffic \u2014 replies may take a few seconds"}
                   className="w-full rounded-xl border border-purple-200 bg-white px-3 py-2 text-sm text-zinc-800 outline-none focus:border-[#5b21b6]"
                 />
                 <button
@@ -770,7 +770,7 @@ export default function AdminPage() {
               {visibleLogs.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-purple-200 bg-purple-50/40 p-6 text-center text-xs text-zinc-500">
                   {logFilter === "escalated"
-                    ? "No escalated topics ? all automated reviews passed cleanly."
+                    ? "No escalated topics &mdash; all automated reviews passed cleanly."
                     : "No AI Manager audit entries yet. Click Run Now whenever new draft topics are seeded."}
                 </div>
               ) : (
@@ -787,7 +787,7 @@ export default function AdminPage() {
                           <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                         )}
                         <span className="text-sm font-semibold text-[#3b0764]">
-                          {log.subject_code ? `${log.subject_code} ? ` : ""}
+                          {log.subject_code ? `${log.subject_code} \u00b7 ` : ""}
                           {log.topic_name}
                         </span>
                         <span
@@ -984,7 +984,7 @@ export default function AdminPage() {
                           {rep.provider && (
                             <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-medium text-zinc-600 ring-1 ring-purple-100">
                               {rep.provider}
-                              {rep.model ? ` ? ${rep.model}` : ""}
+                              {rep.model ? ` \u00b7 ${rep.model}` : ""}
                             </span>
                           )}
                           <span className="text-xs text-zinc-400">
