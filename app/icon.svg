@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="capGrad" x1="6" y1="10" x2="58" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9333ea" />
+      <stop offset="55%" stop-color="#6d28d9" />
+      <stop offset="100%" stop-color="#4c1d95" />
+    </linearGradient>
+    <linearGradient id="tasselGrad" x1="53" y1="24" x2="53" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#a855f7" />
+      <stop offset="100%" stop-color="#7c3aed" />
+    </linearGradient>
+  </defs>
+  <path d="M32 10L58 24L32 38L6 24L32 10Z" fill="url(#capGrad)" />
+  <path d="M16 34L32 42.5L48 34V46.5C48 51 41 55 32 55C23 55 16 51 16 46.5V34Z" fill="url(#capGrad)" />
+  <rect x="51" y="24.5" width="4" height="24" rx="2" fill="url(#tasselGrad)" />
+  <circle cx="53" cy="50.5" r="3.8" fill="url(#tasselGrad)" />
+</svg>
