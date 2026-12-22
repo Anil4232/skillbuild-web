@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import { Megaphone, X } from "lucide-react";
 
 const DISMISSED_KEY = "skillbuild_dismissed_site_notice";
-let cachedNotice: { text: string; fetchedAt: number } | null = null;
 
 export default function SiteNoticeBanner() {
   const pathname = usePathname();
@@ -17,47 +16,37 @@ export default function SiteNoticeBanner() {
     if (!baseUrl) return;
 
     let active = true;
-    const isFresh =
-      cachedNotice !== null &&
-      pathname !== "/admin" &&
-      Date.now() - cachedNotice.fetchedAt < 30_000;
 
-    const applyNotice = (text: string) => {
-      if (!active) return;
-      const trimmed = text.trim();
-      setNotice(trimmed);
-      if (!trimmed) {
-        setDismissed(false);
-        return;
-      }
-      try {
-        const lastDismissed = window.sessionStorage.getItem(DISMISSED_KEY) || "";
-        setDismissed(lastDismissed === trimmed);
-      } catch {
-        setDismissed(false);
-      }
+    const fetchNotice = () => {
+      fetch(`${baseUrl}/system/status`, { method: "GET", cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!active) return;
+          const text =
+            typeof data?.site_notice === "string" ? data.site_notice.trim() : "";
+          setNotice(text);
+          if (!text) {
+            setDismissed(false);
+            return;
+          }
+          try {
+            const lastDismissed =
+              window.sessionStorage.getItem(DISMISSED_KEY) || "";
+            setDismissed(lastDismissed === text);
+          } catch {
+            setDismissed(false);
+          }
+        })
+        .catch(() => {
+          // Fail silently so network hiccups never block the UI
+        });
     };
 
-    if (isFresh && cachedNotice) {
-      Promise.resolve(cachedNotice.text).then(applyNotice);
-      return () => {
-        active = false;
-      };
-    }
-
-    fetch(`${baseUrl}/system/status`, { method: "GET", cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        const text = typeof data?.site_notice === "string" ? data.site_notice.trim() : "";
-        cachedNotice = { text, fetchedAt: Date.now() };
-        applyNotice(text);
-      })
-      .catch(() => {
-        // Fail silently so a cold-start or network hiccup never blocks the UI
-      });
-
+    fetchNotice();
+    window.addEventListener("focus", fetchNotice);
     return () => {
       active = false;
+      window.removeEventListener("focus", fetchNotice);
     };
   }, [pathname]);
 
