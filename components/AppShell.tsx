@@ -25,6 +25,7 @@ interface AppShellProps {
   children: React.ReactNode;
   isAdmin?: boolean;
   focusMode?: boolean;
+  fullBleed?: boolean;
 }
 
 const CORE_NAV = [
@@ -86,6 +87,7 @@ export default function AppShell({
   children,
   isAdmin = false,
   focusMode = false,
+  fullBleed = false,
 }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -318,8 +320,14 @@ export default function AppShell({
         </header>
 
         {/* Page Content (extra bottom padding on mobile for bottom nav) */}
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 pb-24 sm:px-8 lg:py-8 lg:pb-10">
-          <SiteNoticeBanner />
+        <main
+          className={
+            fullBleed
+              ? "flex w-full flex-1 flex-col p-0"
+              : "mx-auto w-full max-w-6xl flex-1 px-4 py-6 pb-24 sm:px-8 lg:py-8 lg:pb-10"
+          }
+        >
+          {!fullBleed && <SiteNoticeBanner />}
           {children}
         </main>
       </div>
