@@ -6,6 +6,7 @@ import {
   Award,
   CheckCircle2,
   Clock,
+  Lightbulb,
   Loader2,
   MessageSquare,
   Mic,
@@ -192,11 +193,59 @@ const MODE_META: Record<CommMode, { label: string; badge: string }> = {
   polisher: { label: "Sentence Polisher", badge: "Grammar" },
 };
 
+const STRUCTURE_HINTS: Record<CommMode, { title: string; steps: string[] }> = {
+  conversation: {
+    title: "3-Step Natural Reply",
+    steps: [
+      "Direct answer: respond clearly to the other person first.",
+      "One detail: add a brief example, reason, or experience.",
+      "Pass it back: end with a short question to keep the dialogue flowing.",
+    ],
+  },
+  gd: {
+    title: "PREP Framework for Group Discussions",
+    steps: [
+      "Point: state your stance clearly (e.g., 'I partially agree because...').",
+      "Reason: give one logical reason behind your view.",
+      "Example: cite a real industry, college, or tech example.",
+      "Point wrap-up: tie it back in one short closing line.",
+    ],
+  },
+  viva: {
+    title: "Clear Viva & Project Pitch Structure",
+    steps: [
+      "Headline: define the concept or project goal in 1 crisp sentence.",
+      "Core mechanics / Your role: explain the 2 most important technical steps you built or used.",
+      "Outcome or trade-off: mention one limitation, challenge, or measurable result.",
+    ],
+  },
+  polisher: {
+    title: "How to Get the Best Rewrite",
+    steps: [
+      "Speak or type your rough thought naturally without worrying about grammar.",
+      "Include context if helpful (e.g., 'In an email to my professor: ...').",
+      "Click Listen on the Better phrasing tip and repeat it aloud once.",
+    ],
+  },
+};
+
+const LANG_OPTIONS: { code: LangHint; label: string }[] = [
+  { code: "en", label: "EN" },
+  { code: "en-te", label: "EN+TE" },
+  { code: "te", label: "TE" },
+  { code: "hi", label: "HI" },
+];
+
+function normalizeLangHint(val?: string | null): LangHint {
+  if (val === "te" || val === "hi" || val === "en-te") return val;
+  return "en";
+}
+
 function ModeIcon({ mode, className = "h-5 w-5" }: { mode: CommMode; className?: string }) {
-  if (mode === "gd") return <Users className={className} />;
-  if (mode === "viva") return <Mic className={className} />;
-  if (mode === "polisher") return <Wand2 className={className} />;
-  return <MessageSquare className={className} />;
+  if (mode === "gd") return <Users className={className}/>;
+  if (mode === "viva") return <Mic className={className}/>;
+  if (mode === "polisher") return <Wand2 className={className}/>;
+  return <MessageSquare className={className}/>;
 }
 
 function formatDate(iso?: string | null): string {
@@ -237,9 +286,11 @@ export default function CommunicationCoach() {
 
   // Active session state
   const [activeSession, setActiveSession] = useState<CommSession | null>(null);
+  const [activeLangHint, setActiveLangHint] = useState<LangHint>("en");
   const [messages, setMessages] = useState<CommMessage[]>([]);
   const [scorecard, setScorecard] = useState<Scorecard | null>(null);
   const [showTranscript, setShowTranscript] = useState(false);
+  const [showHintCard, setShowHintCard] = useState(false);
 
   // Composer & Voice state
   const [draft, setDraft] = useState("");
@@ -256,6 +307,7 @@ export default function CommunicationCoach() {
   const [error, setError] = useState("");
 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const baseDraftRef = useRef<string>("");
   const recordStartRef = useRef<number | null>(null);
   const recordedDurationRef = useRef<number | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -354,6 +406,21 @@ export default function CommunicationCoach() {
     [presets, selectedMode]
   );
 
+  const lobbyStats = useMemo(() => {
+    const scored = sessions.filter(
+      (s) => s.status === "completed" && typeof s.overall_score === "number"
+    );
+    const total = sessions.length;
+    const completed = scored.length;
+    if (completed === 0) {
+      return { total, completed: 0, avgScore: null as number | null, bestScore: null as number | null };
+    }
+    const vals = scored.map((s) => s.overall_score as number);
+    const avgScore = Math.round(vals.reduce((acc, v) => acc + v, 0) / vals.length);
+    const bestScore = Math.max(...vals);
+    return { total, completed, avgScore, bestScore };
+  }, [sessions]);
+
   const handleModeChange = (mode: CommMode) => {
     setSelectedMode(mode);
     const group = presets.find((p) => p.mode === mode);
@@ -398,27 +465,31 @@ export default function CommunicationCoach() {
     setError("");
 
     try {
+      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
       const rec = new Ctor();
       rec.lang = "en-IN";
-      rec.continuous = true;
+      // Android Chrome duplicates transcripts under continuous=true; single-shot + full-array rebuild avoids repeats
+      rec.continuous = !isMobile;
       rec.interimResults = true;
 
+      baseDraftRef.current = draft.trim();
+
       rec.onresult = (event: SpeechRecognitionEventLike) => {
-        let finalChunk = "";
-        let interimChunk = "";
-        for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        let finalAll = "";
+        let interimAll = "";
+        for (let i = 0; i < event.results.length; i += 1) {
           const res = event.results[i];
-          const text = res[0]?.transcript ?? "";
+          const text = (res[0]?.transcript ?? "").trim();
+          if (!text) continue;
           if (res.isFinal) {
-            finalChunk += text + " ";
+            finalAll += (finalAll ? " " : "") + text;
           } else {
-            interimChunk += text;
+            interimAll += (interimAll ? " " : "") + text;
           }
         }
-        if (finalChunk.trim()) {
-          setDraft((prev) => (prev.trim() ? `${prev.trim()} ${finalChunk.trim()}` : finalChunk.trim()));
-        }
-        setInterimText(interimChunk.trim());
+        const merged = [baseDraftRef.current, finalAll].filter(Boolean).join(" ");
+        setDraft(merged);
+        setInterimText(interimAll);
       };
 
       rec.onerror = (event: SpeechRecognitionErrorEventLike) => {
@@ -478,9 +549,11 @@ export default function CommunicationCoach() {
       }
       const data = await res.json();
       setActiveSession(data.session);
+      setActiveLangHint(normalizeLangHint(data.session?.language_hint ?? languageHint));
       setMessages(data.messages ?? []);
       setScorecard(null);
       setShowTranscript(false);
+      setShowHintCard(false);
       setDraft("");
       recordedDurationRef.current = null;
 
@@ -507,9 +580,11 @@ export default function CommunicationCoach() {
       }
       const data = await res.json();
       setActiveSession(data.session);
+      setActiveLangHint(normalizeLangHint(data.session?.language_hint));
       setMessages(data.messages ?? []);
       setScorecard(data.session?.feedback_json ?? null);
       setShowTranscript(false);
+      setShowHintCard(false);
       setDraft("");
       recordedDurationRef.current = null;
     } catch (e) {
@@ -563,6 +638,7 @@ export default function CommunicationCoach() {
         body: JSON.stringify({
           content: combined,
           duration_sec: durationSec,
+          language_hint: activeLangHint,
         }),
       });
       if (!res.ok) {
@@ -622,7 +698,9 @@ export default function CommunicationCoach() {
   // --- ACTIVE SESSION OR SCORECARD VIEW ---
   if (activeSession) {
     const modeInfo = MODE_META[activeSession.mode] ?? MODE_META.conversation;
+    const hintGuide = STRUCTURE_HINTS[activeSession.mode] ?? STRUCTURE_HINTS.conversation;
     const isCompleted = activeSession.status === "completed" && Boolean(scorecard);
+    const readyToScore = userTurnCount >= 3;
 
     return (
       <div className="space-y-5">
@@ -641,7 +719,7 @@ export default function CommunicationCoach() {
               className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-purple-200 bg-purple-50/70 text-[#5b21b6] transition hover:bg-purple-100"
               aria-label="Back to Communication Hub"
             >
-              <ArrowLeft className="h-4 w-4" />
+              <ArrowLeft className="h-4 w-4"/>
             </button>
             <div>
               <div className="flex flex-wrap items-center gap-2">
@@ -651,9 +729,16 @@ export default function CommunicationCoach() {
                 <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-[11px] font-medium capitalize text-zinc-600">
                   {activeSession.difficulty}
                 </span>
-                {activeSession.language_hint !== "en" && (
-                  <span className="rounded-full bg-purple-50 px-2.5 py-0.5 text-[11px] font-semibold uppercase text-purple-700">
-                    Hint: {activeSession.language_hint}
+                {!isCompleted && (
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                      readyToScore
+                        ? "bg-emerald-100 text-emerald-800"
+                        : "bg-purple-50 text-purple-700"
+                    }`}
+                  >
+                    Turn {userTurnCount} &middot;{" "}
+                    {readyToScore ? "Ready to score" : "Aim for 3+ turns"}
                   </span>
                 )}
               </div>
@@ -664,6 +749,28 @@ export default function CommunicationCoach() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {!isCompleted && (
+              <div
+                className="flex items-center rounded-xl border border-purple-200 bg-purple-50/60 p-0.5 text-[11px] font-semibold"
+                title="Switch coaching hint language for your next turn"
+              >
+                {LANG_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    onClick={() => setActiveLangHint(opt.code)}
+                    className={`rounded-lg px-2 py-1 transition ${
+                      activeLangHint === opt.code
+                        ? "bg-[#5b21b6] text-white"
+                        : "text-purple-900 hover:bg-white/80"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
             {ttsSupported && (
               <>
                 <button
@@ -678,7 +785,7 @@ export default function CommunicationCoach() {
                       : "border-zinc-200 bg-white text-zinc-600"
                   }`}
                 >
-                  {autoSpeak ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+                  {autoSpeak ? <Volume2 className="h-3.5 w-3.5"/> : <VolumeX className="h-3.5 w-3.5"/>}
                   Voice {autoSpeak ? "On" : "Off"}
                 </button>
                 <button
@@ -697,12 +804,16 @@ export default function CommunicationCoach() {
                 type="button"
                 onClick={handleFinishSession}
                 disabled={busyKey === "finish" || busyKey === "turn" || userTurnCount === 0}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#5b21b6] px-4 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-[#4c1d95] disabled:opacity-50"
+                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-2xs transition disabled:opacity-50 ${
+                  readyToScore
+                    ? "bg-emerald-600 hover:bg-emerald-700"
+                    : "bg-[#5b21b6] hover:bg-[#4c1d95]"
+                }`}
               >
                 {busyKey === "finish" ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <Loader2 className="h-3.5 w-3.5 animate-spin"/>
                 ) : (
-                  <Award className="h-3.5 w-3.5" />
+                  <Award className="h-3.5 w-3.5"/>
                 )}
                 {busyKey === "finish" ? "Scoring..." : "Finish & Score"}
               </button>
@@ -723,7 +834,7 @@ export default function CommunicationCoach() {
               <div className="flex flex-wrap items-center justify-between gap-4 border-b border-purple-50 pb-5">
                 <div>
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-purple-100 px-3 py-1 text-xs font-semibold text-[#5b21b6]">
-                    <Award className="h-3.5 w-3.5" /> Session Scorecard
+                    <Award className="h-3.5 w-3.5"/> Session Scorecard
                   </span>
                   <h2 className="mt-2 text-xl font-bold text-[#140d29]">
                     Communication Report
@@ -785,7 +896,7 @@ export default function CommunicationCoach() {
                     </span>
                   )}
                   <span className="rounded-lg bg-amber-50 px-3 py-1 font-semibold text-amber-800">
-                    Filler Words: {scorecard.stats.total_fillers}
+                    Verbal Crutches: {scorecard.stats.total_fillers}
                   </span>
                 </div>
               )}
@@ -815,26 +926,54 @@ export default function CommunicationCoach() {
                 </div>
               </div>
 
-              {/* Top Rewrites */}
+              {/* Top Rewrites with Listen & Repeat Shadowing */}
               {scorecard.top_rewrites && scorecard.top_rewrites.length > 0 && (
                 <div className="mt-5 space-y-2.5">
                   <h3 className="text-xs font-bold uppercase tracking-wide text-[#5b21b6]">
-                    Top Phrasing Upgrades
+                    Top Phrasing Upgrades (Listen &amp; Repeat)
                   </h3>
-                  {scorecard.top_rewrites.map((rw, idx) => (
-                    <div
-                      key={idx}
-                      className="rounded-2xl border border-purple-100 bg-purple-50/30 p-3.5 text-sm"
-                    >
-                      <p className="text-xs text-zinc-500">
-                        <span className="font-semibold text-zinc-700">You said:</span> {rw.said}
-                      </p>
-                      <p className="mt-1 font-semibold text-[#3b0764]">
-                        <span className="text-[#5b21b6]">Better:</span> {rw.better}
-                      </p>
-                      {rw.why && <p className="mt-1 text-xs text-zinc-600">{rw.why}</p>}
-                    </div>
-                  ))}
+                  {scorecard.top_rewrites.map((rw, idx) => {
+                    const rwId = `rewrite-${idx}`;
+                    return (
+                      <div
+                        key={idx}
+                        className="rounded-2xl border border-purple-100 bg-purple-50/30 p-3.5 text-sm"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="space-y-1">
+                            <p className="text-xs text-zinc-500">
+                              <span className="font-semibold text-zinc-700">You said:</span> {rw.said}
+                            </p>
+                            <p className="font-semibold text-[#3b0764]">
+                              <span className="text-[#5b21b6]">Better:</span> {rw.better}
+                            </p>
+                            {rw.why && <p className="text-xs text-zinc-600">{rw.why}</p>}
+                          </div>
+                          {ttsSupported && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                speakingMsgId === rwId
+                                  ? stopSpeaking()
+                                  : speakText(rw.better, rwId)
+                              }
+                              className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-purple-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#5b21b6] hover:bg-purple-50"
+                            >
+                              {speakingMsgId === rwId ? (
+                                <>
+                                  <Square className="h-3 w-3"/> Stop
+                                </>
+                              ) : (
+                                <>
+                                  <Play className="h-3 w-3"/> Repeat
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 
@@ -858,7 +997,7 @@ export default function CommunicationCoach() {
                   }}
                   className="inline-flex items-center gap-2 rounded-xl bg-[#5b21b6] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#4c1d95]"
                 >
-                  <Plus className="h-4 w-4" />
+                  <Plus className="h-4 w-4"/>
                   Start New Practice
                 </button>
                 <button
@@ -880,6 +1019,11 @@ export default function CommunicationCoach() {
               {messages.map((msg) => {
                 const isUser = msg.role === "user";
                 const fb = msg.correction_json;
+                const betterId = `${msg.id}-better`;
+                const fillerWordsLabel =
+                  fb?.fillers_found && fb.fillers_found.length > 0
+                    ? fb.fillers_found.map((f) => f.word).join(", ")
+                    : "";
 
                 return (
                   <div
@@ -909,11 +1053,11 @@ export default function CommunicationCoach() {
                           >
                             {speakingMsgId === msg.id ? (
                               <>
-                                <Square className="h-3 w-3" /> Stop
+                                <Square className="h-3 w-3"/> Stop
                               </>
                             ) : (
                               <>
-                                <Play className="h-3 w-3" /> Listen
+                                <Play className="h-3 w-3"/> Listen
                               </>
                             )}
                           </button>
@@ -934,6 +1078,7 @@ export default function CommunicationCoach() {
                             </span>
                           )}
                           <span
+                            title="Tracks verbal crutches like um, uh, basically, actually, you know, kind of, sort of, literally, I mean"
                             className={`rounded-full px-2.5 py-0.5 font-semibold ${
                               (msg.filler_count ?? 0) > 0
                                 ? "bg-amber-100 text-amber-800"
@@ -941,24 +1086,50 @@ export default function CommunicationCoach() {
                             }`}
                           >
                             {(msg.filler_count ?? 0) > 0
-                              ? `${msg.filler_count} filler${msg.filler_count === 1 ? "" : "s"}`
-                              : "0 fillers"}
+                              ? `${msg.filler_count} crutch${msg.filler_count === 1 ? "" : "es"}${
+                                  fillerWordsLabel ? ` (${fillerWordsLabel})` : ""
+                                }`
+                              : "0 verbal crutches"}
                           </span>
                           {fb?.is_clean && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 font-semibold text-emerald-800">
-                              <CheckCircle2 className="h-3 w-3" /> Natural phrasing
+                              <CheckCircle2 className="h-3 w-3"/> Natural phrasing
                             </span>
                           )}
                         </div>
 
                         {fb?.better_version && !fb.is_clean && (
-                          <p className="mt-2 text-zinc-700">
-                            <span className="font-bold text-[#5b21b6]">Better phrasing: </span>
-                            {fb.better_version}
-                          </p>
+                          <div className="mt-2 flex items-start justify-between gap-2 rounded-xl bg-white/80 p-2.5">
+                            <p className="text-zinc-800">
+                              <span className="font-bold text-[#5b21b6]">Better phrasing: </span>
+                              {fb.better_version}
+                            </p>
+                            {ttsSupported && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  speakingMsgId === betterId
+                                    ? stopSpeaking()
+                                    : speakText(fb.better_version ?? "", betterId)
+                                }
+                                title="Listen and repeat aloud to build speaking fluency"
+                                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-purple-200 bg-purple-50 px-2 py-1 text-[11px] font-semibold text-[#5b21b6] hover:bg-purple-100"
+                              >
+                                {speakingMsgId === betterId ? (
+                                  <>
+                                    <Square className="h-3 w-3"/> Stop
+                                  </>
+                                ) : (
+                                  <>
+                                    <Play className="h-3 w-3"/> Shadow
+                                  </>
+                                )}
+                              </button>
+                            )}
+                          </div>
                         )}
                         {fb?.key_fix && (
-                          <p className="mt-1 text-zinc-600">
+                          <p className="mt-1.5 text-zinc-600">
                             <span className="font-semibold text-zinc-800">Tip: </span>
                             {fb.key_fix}
                           </p>
@@ -970,7 +1141,7 @@ export default function CommunicationCoach() {
                           </p>
                         )}
                         {fb?.helper_hint && (
-                          <p className="mt-1 rounded-lg bg-white/80 px-2.5 py-1.5 text-purple-950">
+                          <p className="mt-1.5 rounded-lg bg-white/80 px-2.5 py-1.5 text-purple-950">
                             <span className="font-semibold text-[#5b21b6]">Helper note: </span>
                             {fb.helper_hint}
                           </p>
@@ -983,16 +1154,44 @@ export default function CommunicationCoach() {
 
               {busyKey === "turn" && (
                 <div className="flex items-center gap-2 text-xs font-medium text-[#5b21b6]">
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <Loader2 className="h-4 w-4 animate-spin"/>
                   Coach is analyzing your phrasing and replying...
                 </div>
               )}
               <div ref={chatEndRef} />
             </div>
 
-            {/* COMPOSER */}
+            {/* COMPOSER + STRUCTURE HINT HELPER */}
             {!isCompleted && (
-              <div className="mt-4 border-t border-purple-100 pt-4">
+              <div className="mt-4 border-t border-purple-100 pt-3">
+                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowHintCard((v) => !v)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-purple-200 bg-purple-50/70 px-2.5 py-1 text-[11px] font-semibold text-[#5b21b6] transition hover:bg-purple-100"
+                  >
+                    <Lightbulb className="h-3.5 w-3.5"/>
+                    {showHintCard ? "Hide Structure Hint" : "Stuck? Show Structure Hint"}
+                  </button>
+
+                  {readyToScore && (
+                    <span className="text-[11px] font-medium text-emerald-700">
+                      Great momentum &mdash; click Finish &amp; Score whenever you are ready for your report.
+                    </span>
+                  )}
+                </div>
+
+                {showHintCard && (
+                  <div className="mb-3 rounded-2xl border border-purple-200 bg-purple-50/60 p-3 text-xs text-purple-950">
+                    <p className="font-bold text-[#5b21b6]">{hintGuide.title}</p>
+                    <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-zinc-700">
+                      {hintGuide.steps.map((step, idx) => (
+                        <li key={idx}>{step}</li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
+
                 {isRecording && (
                   <div className="mb-2.5 flex items-center justify-between rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
                     <span className="flex items-center gap-2">
@@ -1020,7 +1219,7 @@ export default function CommunicationCoach() {
                     rows={2}
                     placeholder={
                       speechSupported
-                        ? "Tap the mic to speak, or type your response here... (Enter to send)"
+                        ? "Tap Speak to talk, or type your response here... (Enter to send)"
                         : "Type your response here... (Enter to send)"
                     }
                     className="w-full resize-none rounded-2xl border border-purple-200 bg-purple-50/20 px-4 py-3 text-sm text-zinc-800 outline-none focus:border-[#5b21b6] focus:bg-white"
@@ -1038,7 +1237,7 @@ export default function CommunicationCoach() {
                             : "border border-purple-200 bg-purple-50 text-[#5b21b6] hover:bg-purple-100"
                         }`}
                       >
-                        {isRecording ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                        {isRecording ? <MicOff className="h-4 w-4"/> : <Mic className="h-4 w-4"/>}
                         {isRecording ? "Stop" : "Speak"}
                       </button>
                     )}
@@ -1049,7 +1248,7 @@ export default function CommunicationCoach() {
                       disabled={busyKey === "turn" || (!draft.trim() && !interimText.trim())}
                       className="inline-flex h-11 items-center gap-1.5 rounded-2xl bg-[#5b21b6] px-5 text-xs font-semibold text-white shadow-2xs transition hover:bg-[#4c1d95] disabled:opacity-50"
                     >
-                      <Send className="h-4 w-4" />
+                      <Send className="h-4 w-4"/>
                       Send
                     </button>
                   </div>
@@ -1098,6 +1297,40 @@ export default function CommunicationCoach() {
         </div>
       )}
 
+      {/* Personal Progress Strip (zero extra API calls) */}
+      {lobbyStats.total > 0 && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-2xl border border-purple-100 bg-white px-4 py-3 shadow-2xs">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-purple-700">
+              Total Sessions
+            </p>
+            <p className="mt-1 text-2xl font-bold text-[#3b0764]">{lobbyStats.total}</p>
+          </div>
+          <div className="rounded-2xl border border-purple-100 bg-white px-4 py-3 shadow-2xs">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-purple-700">
+              Scored Reports
+            </p>
+            <p className="mt-1 text-2xl font-bold text-[#3b0764]">{lobbyStats.completed}</p>
+          </div>
+          <div className="rounded-2xl border border-purple-100 bg-white px-4 py-3 shadow-2xs">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-purple-700">
+              Average Score
+            </p>
+            <p className="mt-1 text-2xl font-bold text-[#5b21b6]">
+              {lobbyStats.avgScore !== null ? `${lobbyStats.avgScore}/100` : "\u2014"}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-purple-100 bg-white px-4 py-3 shadow-2xs">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-purple-700">
+              Best Score
+            </p>
+            <p className="mt-1 text-2xl font-bold text-emerald-700">
+              {lobbyStats.bestScore !== null ? `${lobbyStats.bestScore}/100` : "\u2014"}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* 4 Mode Cards */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {presets.map((p) => {
@@ -1137,7 +1370,7 @@ export default function CommunicationCoach() {
         {/* Session Setup Card */}
         <section className="rounded-3xl border border-purple-100 bg-white p-5 shadow-2xs lg:col-span-7">
           <div className="flex items-center gap-2 border-b border-purple-50 pb-3">
-            <Sparkles className="h-5 w-5 text-[#5b21b6]" />
+            <Sparkles className="h-5 w-5 text-[#5b21b6]"/>
             <h2 className="text-base font-bold text-[#5b21b6]">
               Configure Your Practice Session
             </h2>
@@ -1217,14 +1450,7 @@ export default function CommunicationCoach() {
                   Coaching Hints Language
                 </label>
                 <div className="mt-1.5 grid grid-cols-4 gap-1 rounded-xl bg-purple-50/80 p-1">
-                  {(
-                    [
-                      { code: "en", label: "EN" },
-                      { code: "en-te", label: "EN+TE" },
-                      { code: "te", label: "TE" },
-                      { code: "hi", label: "HI" },
-                    ] as const
-                  ).map((l) => (
+                  {LANG_OPTIONS.map((l) => (
                     <button
                       key={l.code}
                       type="button"
@@ -1249,9 +1475,9 @@ export default function CommunicationCoach() {
               className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#5b21b6] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#4c1d95] disabled:opacity-60"
             >
               {busyKey === "start" ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <Loader2 className="h-4 w-4 animate-spin"/>
               ) : (
-                <Mic className="h-4 w-4" />
+                <Mic className="h-4 w-4"/>
               )}
               {busyKey === "start" ? "Starting Session..." : "Start Speaking Practice"}
             </button>
@@ -1262,7 +1488,7 @@ export default function CommunicationCoach() {
         <section className="rounded-3xl border border-purple-100 bg-white p-5 shadow-2xs lg:col-span-5">
           <div className="flex items-center justify-between border-b border-purple-50 pb-3">
             <div className="flex items-center gap-2">
-              <Clock className="h-5 w-5 text-[#5b21b6]" />
+              <Clock className="h-5 w-5 text-[#5b21b6]"/>
               <h2 className="text-base font-bold text-[#5b21b6]">Recent Sessions</h2>
             </div>
             <span className="text-xs font-medium text-zinc-500">{sessions.length} saved</span>
@@ -1317,7 +1543,7 @@ export default function CommunicationCoach() {
                       aria-label="Delete session"
                       className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-red-50 hover:text-red-600"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash2 className="h-3.5 w-3.5"/>
                     </button>
                   </div>
                 </div>
