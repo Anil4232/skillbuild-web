@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Megaphone, X } from "lucide-react";
 
-const DISMISSED_KEY = "skillbuild_dismissed_site_notice";
+// In-memory only: stays hidden during client-side navigation, resets on page refresh
+let dismissedNoticeText = "";
 
 export default function SiteNoticeBanner() {
   const pathname = usePathname();
@@ -25,17 +26,7 @@ export default function SiteNoticeBanner() {
           const text =
             typeof data?.site_notice === "string" ? data.site_notice.trim() : "";
           setNotice(text);
-          if (!text) {
-            setDismissed(false);
-            return;
-          }
-          try {
-            const lastDismissed =
-              window.sessionStorage.getItem(DISMISSED_KEY) || "";
-            setDismissed(lastDismissed === text);
-          } catch {
-            setDismissed(false);
-          }
+          setDismissed(Boolean(text) && dismissedNoticeText === text);
         })
         .catch(() => {
           // Fail silently so network hiccups never block the UI
@@ -53,12 +44,8 @@ export default function SiteNoticeBanner() {
   if (!notice || dismissed) return null;
 
   const handleDismiss = () => {
+    dismissedNoticeText = notice;
     setDismissed(true);
-    try {
-      window.sessionStorage.setItem(DISMISSED_KEY, notice);
-    } catch {
-      // Ignore storage errors in restricted browsers
-    }
   };
 
   return (
