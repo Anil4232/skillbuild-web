@@ -111,3 +111,9 @@ body {
   background: #f5f3ff;
   border-color: #a855f7;
 }
+
+/* sb-mobile-overflow-lock */
+html, body {
+  max-width: 100%;
+  overflow-x: clip;
+}

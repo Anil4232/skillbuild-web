@@ -149,7 +149,7 @@ export default function AppShell({
   }
 
   return (
-    <div className="relative flex min-h-screen bg-gradient-to-br from-[#f4f0ff] via-[#faf8ff] to-[#ede7ff] text-[#140d29]">
+    <div className="relative flex min-h-screen w-full max-w-[100vw] overflow-x-clip bg-gradient-to-br from-[#f4f0ff] via-[#faf8ff] to-[#ede7ff] text-[#140d29]">
       {/* Subtle Decorative Corner Waves */}
       <svg
         className="pointer-events-none fixed right-0 top-0 h-44 w-72 opacity-60"
@@ -333,6 +333,7 @@ export default function AppShell({
       </div>
 
       {/* Mobile Bottom Navigation Bar */}
+      {!fullBleed && (
       <nav
         aria-label="Primary mobile navigation"
         className="fixed inset-x-0 bottom-0 z-40 border-t border-purple-100 bg-white/95 px-2 py-1.5 shadow-[0_-8px_24px_-8px_rgba(91,33,182,0.12)] backdrop-blur-md lg:hidden"
@@ -362,6 +363,7 @@ export default function AppShell({
           })}
         </div>
       </nav>
+      )}
 
       {/* Mobile Account Sheet (Settings, Admin, Sign Out) */}
       {mobileMenuOpen && (

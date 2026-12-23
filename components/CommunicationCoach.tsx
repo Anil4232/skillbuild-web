@@ -333,6 +333,8 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   const recordStartRef = useRef<number | null>(null);
   const recordedDurationRef = useRef<number | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const speakTimerRef = useRef<number | null>(null);
 
   // Enable edge-to-edge full-screen AppShell whenever inside the practice console
   useEffect(() => {
@@ -374,27 +376,86 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     };
   }, []);
 
+  const unlockSpeech = useCallback(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    try {
+      window.speechSynthesis.getVoices();
+      window.speechSynthesis.resume();
+      const prime = new SpeechSynthesisUtterance(" ");
+      prime.volume = 0;
+      prime.rate = 2;
+      window.speechSynthesis.speak(prime);
+    } catch {
+      // Ignore unlock failures on restricted browsers
+    }
+  }, []);
+
   const speakText = useCallback(
     (text: string, msgId: string) => {
       if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
       const cleaned = text.trim();
       if (!cleaned) return;
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(cleaned);
-      utter.lang = "en-US";
-      utter.rate = speechRate;
-      utter.onend = () => setSpeakingMsgId(null);
-      utter.onerror = () => setSpeakingMsgId(null);
-      setSpeakingMsgId(msgId);
-      window.speechSynthesis.speak(utter);
+
+      if (speakTimerRef.current !== null) {
+        window.clearTimeout(speakTimerRef.current);
+        speakTimerRef.current = null;
+      }
+
+      const synth = window.speechSynthesis;
+      const wasBusy = synth.speaking || synth.pending;
+      if (wasBusy) {
+        synth.cancel();
+      }
+
+      const startUtterance = () => {
+        try {
+          const utter = new SpeechSynthesisUtterance(cleaned);
+          utter.lang = "en-US";
+          utter.rate = speechRate;
+          const voices = synth.getVoices();
+          const preferred =
+            voices.find((v) => /en-IN/i.test(v.lang)) ||
+            voices.find((v) => /en-US/i.test(v.lang)) ||
+            voices.find((v) => /^en/i.test(v.lang));
+          if (preferred) {
+            utter.voice = preferred;
+            utter.lang = preferred.lang;
+          }
+          utter.onend = () => {
+            utteranceRef.current = null;
+            setSpeakingMsgId(null);
+          };
+          utter.onerror = () => {
+            utteranceRef.current = null;
+            setSpeakingMsgId(null);
+          };
+          utteranceRef.current = utter;
+          setSpeakingMsgId(msgId);
+          synth.resume();
+          synth.speak(utter);
+        } catch {
+          setSpeakingMsgId(null);
+        }
+      };
+
+      if (wasBusy) {
+        speakTimerRef.current = window.setTimeout(startUtterance, 80);
+      } else {
+        startUtterance();
+      }
     },
     [speechRate]
   );
 
   const stopSpeaking = useCallback(() => {
+    if (speakTimerRef.current !== null) {
+      window.clearTimeout(speakTimerRef.current);
+      speakTimerRef.current = null;
+    }
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
+    utteranceRef.current = null;
     setSpeakingMsgId(null);
   }, []);
 
@@ -592,7 +653,20 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       setActiveSession(loaded);
       setDifficulty(normalizeDifficulty(loaded.difficulty));
       setLanguageHint(normalizeLangHint(loaded.language_hint));
-      setMessages(data.messages ?? []);
+      const loadedMsgs: CommMessage[] = Array.isArray(data.messages) ? data.messages : [];
+      setMessages(
+        loadedMsgs.length > 0
+          ? loadedMsgs
+          : [
+              {
+                id: `opener-${loaded.id}`,
+                session_id: loaded.id,
+                role: "assistant",
+                content: MODE_OPENERS[loaded.mode] ?? MODE_OPENERS.conversation,
+                model: "opener",
+              },
+            ]
+      );
       setScorecard(loaded.feedback_json ?? null);
       setShowTranscript(false);
       setShowHintCard(false);
@@ -657,6 +731,9 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     setBusyKey("turn");
     setError("");
     stopSpeaking();
+    if (autoSpeak && ttsSupported) {
+      unlockSpeech();
+    }
 
     try {
       const res = activeSession
@@ -768,7 +845,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     return (
       <div className="relative flex min-h-[calc(100dvh-60px)] w-full flex-1 flex-col bg-white/80">
         {/* MINIMAL TOP BANNER: [Three Lines]   Section Name   [Down Arrow] */}
-        <div className="sticky top-0 z-30 border-b border-purple-200/80 bg-white/95 backdrop-blur">
+        <div className="sticky top-[60px] z-20 border-b border-purple-200/80 bg-white/95 backdrop-blur">
           <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-3 py-2.5 sm:px-6">
             {/* Left: Three Lines -> Recent Conversations Drawer */}
             <button
@@ -1361,7 +1438,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
 
         {/* COMPACT FULL-WIDTH BOTTOM COMPOSER (Type + Speak + Send) */}
         {!isCompleted && (
-          <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-purple-200/80 bg-white/95 px-3 py-2.5 backdrop-blur lg:sticky lg:z-20 lg:px-6 lg:py-3">
+          <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-purple-200/80 bg-white/95 px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur lg:sticky lg:z-20 lg:px-6 lg:py-3">
             <div className="mx-auto max-w-3xl">
               {isRecording && (
                 <div className="mb-2 flex items-center justify-between rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700">
