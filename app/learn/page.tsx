@@ -29,9 +29,9 @@ const LEARN_TRACKS = [
   {
     title: "Communication Skills",
     desc: "Spoken English, grammar, group discussions, and AI conversation practice.",
-    href: null,
+    href: "/communication",
     icon: MessageSquare,
-    status: "Coming Soon",
+    status: "Active",
   },
 ];
 
