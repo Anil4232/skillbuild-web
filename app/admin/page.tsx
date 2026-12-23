@@ -62,6 +62,7 @@ type AdminStats = {
     tutor_questions: number;
     mock_tests: number;
     graded_exams: number;
+    comm_sessions?: number;
   };
   rag: {
     total_documents: number;
@@ -480,7 +481,8 @@ export default function AdminPage() {
   const totalActivity7d =
     (stats?.activity_7d.tutor_questions ?? 0) +
     (stats?.activity_7d.mock_tests ?? 0) +
-    (stats?.activity_7d.graded_exams ?? 0);
+    (stats?.activity_7d.graded_exams ?? 0) +
+    (stats?.activity_7d.comm_sessions ?? 0);
 
   if (loading) {
     return (
@@ -565,7 +567,7 @@ export default function AdminPage() {
             <p className="mt-2 text-3xl font-bold text-[#3b0764]">{totalActivity7d}</p>
             <p className="mt-1 text-xs text-zinc-500">
               Tutor {stats?.activity_7d.tutor_questions ?? 0} &middot; Mocks {stats?.activity_7d.mock_tests ?? 0} &middot; Exams{" "}
-              {stats?.activity_7d.graded_exams ?? 0}
+              {stats?.activity_7d.graded_exams ?? 0} &middot; Comms {stats?.activity_7d.comm_sessions ?? 0}
             </p>
           </div>
 
