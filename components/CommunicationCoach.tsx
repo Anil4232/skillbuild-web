@@ -6,15 +6,14 @@ import {
   Award,
   CheckCircle2,
   ChevronDown,
-  Clock,
   Lightbulb,
   Loader2,
+  Menu,
   MessageSquare,
   Mic,
   MicOff,
   Play,
   Plus,
-  RefreshCw,
   Send,
   Sparkles,
   Square,
@@ -23,19 +22,13 @@ import {
   Volume2,
   VolumeX,
   Wand2,
+  X,
 } from "lucide-react";
 import { api } from "@/lib/api";
 
 type CommMode = "conversation" | "gd" | "viva" | "polisher";
 type Difficulty = "beginner" | "intermediate" | "advanced";
 type LangHint = "en" | "te" | "hi" | "en-te";
-
-type PresetGroup = {
-  mode: CommMode;
-  title: string;
-  subtitle: string;
-  scenarios: string[];
-};
 
 type FillerHit = {
   word: string;
@@ -89,8 +82,6 @@ type Scorecard = {
     avg_wpm: number | null;
     total_fillers: number;
   };
-  provider?: string;
-  model?: string;
 };
 
 type CommSession = {
@@ -104,6 +95,34 @@ type CommSession = {
   feedback_json?: Scorecard | null;
   created_at?: string;
   completed_at?: string | null;
+};
+
+type SuggestionsData = {
+  has_data: boolean;
+  sessions_analyzed: number;
+  turns_analyzed: number;
+  avg_wpm: number | null;
+  dimensions: {
+    grammar: number | null;
+    fluency: number | null;
+    vocabulary: number | null;
+    structure: number | null;
+  };
+  mode_summary: {
+    mode: CommMode;
+    label: string;
+    sessions: number;
+    avg_score: number | null;
+  }[];
+  top_crutches: FillerHit[];
+  improvements: string[];
+  strengths: string[];
+  recent_mistakes: {
+    mode: string;
+    said: string;
+    better: string;
+    why: string;
+  }[];
 };
 
 interface SpeechRecognitionResultItem {
@@ -145,58 +164,47 @@ interface CommunicationCoachProps {
   onSessionActiveChange?: (active: boolean) => void;
 }
 
-const FALLBACK_PRESETS: PresetGroup[] = [
+const PRACTICE_MODES: { mode: CommMode; title: string; subtitle: string; badge: string }[] = [
   {
     mode: "conversation",
     title: "AI Conversation Practice",
-    subtitle: "Natural back-and-forth speaking with gentle real-time phrasing tips.",
-    scenarios: [
-      "Introducing yourself on the first day of a tech internship",
-      "Discussing a project deadline with a professor",
-      "Collaborating with teammates during a 24-hour hackathon",
-      "Networking with a senior software engineer at a tech meetup",
-    ],
+    subtitle: "Natural back-and-forth speaking with real-time phrasing tips.",
+    badge: "Fluency",
   },
   {
     mode: "gd",
-    title: "Group Discussion (GD)",
-    subtitle: "State your view, defend it with examples, and respond to counterarguments.",
-    scenarios: [
-      "Will AI tools replace entry-level software engineers?",
-      "Remote work vs. office work for fresh graduates",
-      "Open-source AI models vs. closed commercial models",
-      "Should practical projects carry more weight than semester exams?",
-    ],
+    title: "Group Discussion",
+    subtitle: "State your view, defend it with examples, and respond to counterpoints.",
+    badge: "GD",
   },
   {
     mode: "viva",
-    title: "Viva, Pitch & Self-Intro",
-    subtitle: "Practice structured speaking for placements, seminars, and project demos.",
-    scenarios: [
-      "Tell me about yourself (90-second placement self-introduction)",
-      "Walk me through your best technical project and your exact role",
-      "Explain Machine Learning vs. Deep Learning in simple terms",
-      "Defend your architecture choices during a lab viva",
-    ],
+    title: "Viva & Pitch",
+    subtitle: "Practice structured explanations for placements, seminars, and demos.",
+    badge: "Viva",
   },
   {
     mode: "polisher",
     title: "Grammar & Sentence Polisher",
     subtitle: "Turn rough thoughts into clear, natural, professional English.",
-    scenarios: [
-      "Daily spoken English sentences",
-      "Interview answers and self-introductions",
-      "Professional emails and LinkedIn messages",
-      "Technical explanations for viva and presentations",
-    ],
+    badge: "Grammar",
   },
 ];
 
-const MODE_META: Record<CommMode, { label: string; badge: string }> = {
-  conversation: { label: "Conversation", badge: "Fluency" },
-  gd: { label: "Group Discussion", badge: "GD" },
-  viva: { label: "Viva & Pitch", badge: "Structured" },
-  polisher: { label: "Sentence Polisher", badge: "Grammar" },
+const MODE_TITLES: Record<CommMode, string> = {
+  conversation: "AI Conversation Practice",
+  gd: "Group Discussion",
+  viva: "Viva & Pitch",
+  polisher: "Grammar & Sentence Polisher",
+};
+
+const MODE_OPENERS: Record<CommMode, string> = {
+  conversation:
+    "Hi! Ready for conversation practice. Start talking about anything - your day, a project, or an interview - or say 'give me a topic' to begin.",
+  gd: "Welcome to Group Discussion! Share any topic you want to debate, or say 'give me a topic' and I will open with a statement for you to respond to.",
+  viva: "Viva & Pitch practice is ready. Start your self-introduction, walk me through a project, or ask me to quiz you on any CS/AI concept.",
+  polisher:
+    "Grammar & Sentence Polisher is ready. Speak or type any sentence you want to sound clearer and more natural, and I will polish it with a short tip.",
 };
 
 const STRUCTURE_HINTS: Record<CommMode, { title: string; steps: string[] }> = {
@@ -221,7 +229,7 @@ const STRUCTURE_HINTS: Record<CommMode, { title: string; steps: string[] }> = {
     title: "Clear Viva & Project Pitch Structure",
     steps: [
       "Headline: define the concept or project goal in 1 crisp sentence.",
-      "Core mechanics / Your role: explain the 2 most important technical steps you built or used.",
+      "Core mechanics / Your role: explain the 2 most important technical steps.",
       "Outcome or trade-off: mention one limitation, challenge, or measurable result.",
     ],
   },
@@ -230,7 +238,7 @@ const STRUCTURE_HINTS: Record<CommMode, { title: string; steps: string[] }> = {
     steps: [
       "Speak or type your rough thought naturally without worrying about grammar.",
       "Include context if helpful (e.g., 'In an email to my professor: ...').",
-      "Click Shadow on the Better phrasing tip and repeat it aloud once.",
+      "Tap Shadow on the Better phrasing tip and repeat it aloud once.",
     ],
   },
 };
@@ -255,10 +263,10 @@ function normalizeDifficulty(val?: string | null): Difficulty {
 }
 
 function ModeIcon({ mode, className = "h-5 w-5" }: { mode: CommMode; className?: string }) {
-  if (mode === "gd") return <Users className={className} />;
-  if (mode === "viva") return <Mic className={className} />;
-  if (mode === "polisher") return <Wand2 className={className} />;
-  return <MessageSquare className={className} />;
+  if (mode === "gd") return <Users className={className}/>;
+  if (mode === "viva") return <Mic className={className}/>;
+  if (mode === "polisher") return <Wand2 className={className}/>;
+  return <MessageSquare className={className}/>;
 }
 
 function formatDate(iso?: string | null): string {
@@ -286,22 +294,21 @@ async function readErrorMessage(res: Response, fallback: string): Promise<string
 }
 
 export default function CommunicationCoach({ onSessionActiveChange }: CommunicationCoachProps) {
-  const [presets, setPresets] = useState<PresetGroup[]>(FALLBACK_PRESETS);
+  // Background-refreshed data
   const [sessions, setSessions] = useState<CommSession[]>([]);
-  const [loadingInit, setLoadingInit] = useState(true);
+  const [suggestions, setSuggestions] = useState<SuggestionsData | null>(null);
+  const [loadingSuggestions, setLoadingSuggestions] = useState(false);
 
-  // Navigation: Lobby (setupMode=null, activeSession=null) -> Mode Setup (setupMode!=null) -> Active Chat (activeSession!=null)
-  const [setupMode, setSetupMode] = useState<CommMode | null>(null);
-  const [selectedScenario, setSelectedScenario] = useState("");
-  const [customScenario, setCustomScenario] = useState("");
+  // Navigation: Lobby (activeMode=null & showSuggestions=false) | Suggestions | Full-Screen Practice Console (activeMode!=null)
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [activeMode, setActiveMode] = useState<CommMode | null>(null);
+  const [activeSession, setActiveSession] = useState<CommSession | null>(null);
+
+  // Console UI controls
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [bannerOpen, setBannerOpen] = useState(false);
   const [difficulty, setDifficulty] = useState<Difficulty>("intermediate");
   const [languageHint, setLanguageHint] = useState<LangHint>("en");
-
-  // Active session state
-  const [activeSession, setActiveSession] = useState<CommSession | null>(null);
-  const [activeDifficulty, setActiveDifficulty] = useState<Difficulty>("intermediate");
-  const [activeLangHint, setActiveLangHint] = useState<LangHint>("en");
-  const [bannerOpen, setBannerOpen] = useState(false);
   const [messages, setMessages] = useState<CommMessage[]>([]);
   const [scorecard, setScorecard] = useState<Scorecard | null>(null);
   const [showTranscript, setShowTranscript] = useState(false);
@@ -317,7 +324,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   const [speechRate, setSpeechRate] = useState<number>(1.0);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
 
-  // Busy & feedback banners
+  // Busy & errors
   const [busyKey, setBusyKey] = useState("");
   const [error, setError] = useState("");
 
@@ -327,15 +334,15 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   const recordedDurationRef = useRef<number | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
-  // Toggle AppShell full-bleed layout whenever inside a session
+  // Enable edge-to-edge full-screen AppShell whenever inside the practice console
   useEffect(() => {
-    onSessionActiveChange?.(Boolean(activeSession));
+    onSessionActiveChange?.(Boolean(activeMode));
     return () => {
       onSessionActiveChange?.(false);
     };
-  }, [activeSession, onSessionActiveChange]);
+  }, [activeMode, onSessionActiveChange]);
 
-  // Detect browser voice capabilities and saved AppShell language
+  // Detect browser voice capabilities and default AppShell language
   useEffect(() => {
     if (typeof window === "undefined") return;
     const win = window as unknown as {
@@ -391,66 +398,39 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     setSpeakingMsgId(null);
   }, []);
 
-  const loadLobbyData = useCallback(async () => {
-    setLoadingInit(true);
-    setError("");
+  // Silent background refresh of sessions + suggestions
+  const refreshInBackground = useCallback(async (showSpinner = false) => {
+    if (showSpinner) setLoadingSuggestions(true);
     try {
-      const [presetsRes, sessRes] = await Promise.all([
-        api("/communication/presets"),
-        api("/communication/sessions?limit=20"),
+      const [sessRes, suggRes] = await Promise.all([
+        api("/communication/sessions?limit=30"),
+        api("/communication/suggestions"),
       ]);
-      if (presetsRes.ok) {
-        const pJson = await presetsRes.json();
-        if (Array.isArray(pJson.presets) && pJson.presets.length > 0) {
-          setPresets(pJson.presets);
-        }
-      }
       if (sessRes.ok) {
         const sJson = await sessRes.json();
         setSessions(sJson.sessions ?? []);
       }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load communication workspace.");
+      if (suggRes.ok) {
+        const gJson = await suggRes.json();
+        setSuggestions(gJson);
+      }
+    } catch {
+      // Silent background refresh
     } finally {
-      setLoadingInit(false);
+      if (showSpinner) setLoadingSuggestions(false);
     }
   }, []);
 
   useEffect(() => {
-    loadLobbyData();
-  }, [loadLobbyData]);
+    refreshInBackground(false);
+    const onFocus = () => refreshInBackground(false);
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [refreshInBackground]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, busyKey]);
-
-  const setupPreset = useMemo(
-    () => (setupMode ? presets.find((p) => p.mode === setupMode) ?? presets[0] : null),
-    [presets, setupMode]
-  );
-
-  const lobbyStats = useMemo(() => {
-    const scored = sessions.filter(
-      (s) => s.status === "completed" && typeof s.overall_score === "number"
-    );
-    const total = sessions.length;
-    const completed = scored.length;
-    if (completed === 0) {
-      return { total, completed: 0, avgScore: null as number | null, bestScore: null as number | null };
-    }
-    const vals = scored.map((s) => s.overall_score as number);
-    const avgScore = Math.round(vals.reduce((acc, v) => acc + v, 0) / vals.length);
-    const bestScore = Math.max(...vals);
-    return { total, completed, avgScore, bestScore };
-  }, [sessions]);
-
-  const openModeSetup = (mode: CommMode) => {
-    setError("");
-    setSetupMode(mode);
-    const group = presets.find((p) => p.mode === mode);
-    setSelectedScenario(group?.scenarios?.[0] ?? "");
-    setCustomScenario("");
-  };
 
   const stopRecording = useCallback(() => {
     try {
@@ -467,6 +447,57 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     setIsRecording(false);
     setInterimText("");
   }, []);
+
+  // Open a fresh practice console directly (no intermediate configure screen)
+  const openModeDirectly = (mode: CommMode) => {
+    if (isRecording) stopRecording();
+    stopSpeaking();
+    setError("");
+    setShowSuggestions(false);
+    setActiveMode(mode);
+    setActiveSession(null);
+    setScorecard(null);
+    setShowTranscript(false);
+    setShowHintCard(false);
+    setBannerOpen(false);
+    setDrawerOpen(false);
+    setDraft("");
+    setInterimText("");
+    recordedDurationRef.current = null;
+
+    const openerMsg: CommMessage = {
+      id: `opener-${mode}-${Date.now()}`,
+      session_id: "new",
+      role: "assistant",
+      content: MODE_OPENERS[mode],
+      model: "opener",
+    };
+    setMessages([openerMsg]);
+
+    if (autoSpeak && ttsSupported) {
+      speakText(openerMsg.content, openerMsg.id);
+    }
+  };
+
+  const openSuggestionsView = () => {
+    setError("");
+    setShowSuggestions(true);
+    refreshInBackground(!suggestions);
+  };
+
+  const exitToLobby = () => {
+    if (isRecording) stopRecording();
+    stopSpeaking();
+    setActiveMode(null);
+    setActiveSession(null);
+    setScorecard(null);
+    setMessages([]);
+    setBannerOpen(false);
+    setDrawerOpen(false);
+    setShowSuggestions(false);
+    setError("");
+    refreshInBackground(false);
+  };
 
   const toggleRecording = () => {
     if (isRecording) {
@@ -516,7 +547,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
 
       rec.onerror = (event: SpeechRecognitionErrorEventLike) => {
         if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-          setError("Microphone access was blocked. Allow microphone permission or type your response.");
+          setError("Microphone access was blocked. Allow mic permission or type your response.");
         } else if (event.error !== "no-speech" && event.error !== "aborted") {
           setError(`Voice capture error (${event.error}). You can continue by typing.`);
         }
@@ -545,77 +576,32 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     }
   };
 
-  async function handleStartSession() {
-    if (!setupMode) return;
-    const scenarioToUse = (customScenario.trim() || selectedScenario).trim();
-    if (scenarioToUse.length < 3) {
-      setError("Please select or enter a practice scenario.");
-      return;
-    }
-
-    setBusyKey("start");
-    setError("");
+  async function handleOpenExistingSession(sessionId: string) {
+    if (isRecording) stopRecording();
     stopSpeaking();
-
-    try {
-      const res = await api("/communication/sessions", {
-        method: "POST",
-        body: JSON.stringify({
-          mode: setupMode,
-          scenario: scenarioToUse,
-          difficulty,
-          language_hint: languageHint,
-        }),
-      });
-      if (!res.ok) {
-        throw new Error(await readErrorMessage(res, `Failed to start session (${res.status})`));
-      }
-      const data = await res.json();
-      setActiveSession(data.session);
-      setActiveDifficulty(normalizeDifficulty(data.session?.difficulty ?? difficulty));
-      setActiveLangHint(normalizeLangHint(data.session?.language_hint ?? languageHint));
-      setBannerOpen(false);
-      setMessages(data.messages ?? []);
-      setScorecard(null);
-      setShowTranscript(false);
-      setShowHintCard(false);
-      setDraft("");
-      recordedDurationRef.current = null;
-
-      if (autoSpeak && ttsSupported && data.messages?.[0]?.content) {
-        speakText(data.messages[0].content, data.messages[0].id);
-      }
-
-      loadLobbyData();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not start practice session.");
-    } finally {
-      setBusyKey("");
-    }
-  }
-
-  async function handleOpenSession(sessionId: string) {
     setBusyKey(`open-${sessionId}`);
     setError("");
-    stopSpeaking();
     try {
       const res = await api(`/communication/sessions/${sessionId}`);
       if (!res.ok) {
         throw new Error(await readErrorMessage(res, `Failed to open session (${res.status})`));
       }
       const data = await res.json();
-      setActiveSession(data.session);
-      setActiveDifficulty(normalizeDifficulty(data.session?.difficulty));
-      setActiveLangHint(normalizeLangHint(data.session?.language_hint));
-      setBannerOpen(false);
+      const loaded: CommSession = data.session;
+      setActiveMode(loaded.mode);
+      setActiveSession(loaded);
+      setDifficulty(normalizeDifficulty(loaded.difficulty));
+      setLanguageHint(normalizeLangHint(loaded.language_hint));
       setMessages(data.messages ?? []);
-      setScorecard(data.session?.feedback_json ?? null);
+      setScorecard(loaded.feedback_json ?? null);
       setShowTranscript(false);
       setShowHintCard(false);
+      setBannerOpen(false);
+      setDrawerOpen(false);
       setDraft("");
       recordedDurationRef.current = null;
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load session.");
+      setError(e instanceof Error ? e.message : "Could not load conversation.");
     } finally {
       setBusyKey("");
     }
@@ -627,26 +613,23 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     try {
       const res = await api(`/communication/sessions/${sessionId}`, { method: "DELETE" });
       if (!res.ok) {
-        throw new Error(await readErrorMessage(res, "Failed to delete session."));
+        throw new Error(await readErrorMessage(res, "Failed to delete conversation."));
       }
       setSessions((prev) => prev.filter((s) => s.id !== sessionId));
-      if (activeSession?.id === sessionId) {
-        setActiveSession(null);
-        setMessages([]);
-        setScorecard(null);
+      if (activeSession?.id === sessionId && activeMode) {
+        openModeDirectly(activeMode);
       }
+      refreshInBackground(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to delete session.");
+      setError(e instanceof Error ? e.message : "Failed to delete conversation.");
     } finally {
       setBusyKey("");
     }
   }
 
   async function handleSendTurn() {
-    if (!activeSession) return;
-    if (isRecording) {
-      stopRecording();
-    }
+    if (!activeMode) return;
+    if (isRecording) stopRecording();
 
     const combined = [draft.trim(), interimText.trim()].filter(Boolean).join(" ").trim();
     if (combined.length < 2) {
@@ -658,14 +641,14 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     const tempId = `temp-${Date.now()}`;
     const optimisticMsg: CommMessage = {
       id: tempId,
-      session_id: activeSession.id,
+      session_id: activeSession?.id ?? "new",
       role: "user",
       content: combined,
       word_count: combined.split(/\s+/).filter(Boolean).length,
       pending: true,
     };
 
-    // Optimistic UI: show student message immediately and clear composer
+    // Optimistic UI: show message immediately
     setMessages((prev) => [...prev, optimisticMsg]);
     setDraft("");
     setInterimText("");
@@ -676,19 +659,35 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     stopSpeaking();
 
     try {
-      const res = await api(`/communication/sessions/${activeSession.id}/turn`, {
-        method: "POST",
-        body: JSON.stringify({
-          content: combined,
-          duration_sec: durationSec,
-          language_hint: activeLangHint,
-          difficulty: activeDifficulty,
-        }),
-      });
+      const res = activeSession
+        ? await api(`/communication/sessions/${activeSession.id}/turn`, {
+            method: "POST",
+            body: JSON.stringify({
+              content: combined,
+              duration_sec: durationSec,
+              language_hint: languageHint,
+              difficulty,
+            }),
+          })
+        : await api("/communication/quick-turn", {
+            method: "POST",
+            body: JSON.stringify({
+              mode: activeMode,
+              content: combined,
+              duration_sec: durationSec,
+              difficulty,
+              language_hint: languageHint,
+            }),
+          });
+
       if (!res.ok) {
         throw new Error(await readErrorMessage(res, `Coach reply failed (${res.status})`));
       }
       const data = await res.json();
+
+      if (data.session) {
+        setActiveSession(data.session);
+      }
 
       setMessages((prev) => {
         const withoutTemp = prev.filter((m) => m.id !== tempId);
@@ -707,8 +706,9 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       if (autoSpeak && ttsSupported && data.assistant_message?.content) {
         speakText(data.assistant_message.content, data.assistant_message.id);
       }
+
+      refreshInBackground(false);
     } catch (e) {
-      // Restore draft if request failed so the student never loses what they said
       setMessages((prev) => prev.filter((m) => m.id !== tempId));
       setDraft(combined);
       setError(e instanceof Error ? e.message : "Failed to send response.");
@@ -718,7 +718,10 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   }
 
   async function handleFinishSession() {
-    if (!activeSession) return;
+    if (!activeSession) {
+      setError("Send at least one speaking or typing turn before finishing.");
+      return;
+    }
     if (isRecording) stopRecording();
     stopSpeaking();
     setBannerOpen(false);
@@ -736,7 +739,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       setActiveSession(data.session);
       setScorecard(data.scorecard);
       setShowTranscript(false);
-      loadLobbyData();
+      refreshInBackground(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not generate scorecard.");
     } finally {
@@ -744,116 +747,68 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     }
   }
 
-  const exitToLobby = () => {
-    if (isRecording) stopRecording();
-    stopSpeaking();
-    setActiveSession(null);
-    setSetupMode(null);
-    setBannerOpen(false);
-    setMessages([]);
-    setScorecard(null);
-    setError("");
-  };
-
   const userTurnCount = useMemo(
     () => messages.filter((m) => m.role === "user" && !m.pending).length,
     [messages]
   );
 
+  const modeSessions = useMemo(
+    () => (activeMode ? sessions.filter((s) => s.mode === activeMode) : sessions),
+    [sessions, activeMode]
+  );
+
   // =====================================================================
-  // VIEW 1: FULL-SCREEN ACTIVE SESSION (ChatGPT / Gemini style)
+  // VIEW 1: FULL-SCREEN PRACTICE CONSOLE (ChatGPT / Gemini style)
   // =====================================================================
-  if (activeSession) {
-    const modeInfo = MODE_META[activeSession.mode] ?? MODE_META.conversation;
-    const hintGuide = STRUCTURE_HINTS[activeSession.mode] ?? STRUCTURE_HINTS.conversation;
-    const isCompleted = activeSession.status === "completed" && Boolean(scorecard);
-    const readyToScore = userTurnCount >= 3;
+  if (activeMode) {
+    const modeTitle = MODE_TITLES[activeMode];
+    const hintGuide = STRUCTURE_HINTS[activeMode];
+    const isCompleted = activeSession?.status === "completed" && Boolean(scorecard);
 
     return (
-      <div className="flex min-h-[calc(100dvh-60px)] w-full flex-1 flex-col bg-white/75">
-        {/* SLIM TOP BANNER DIRECTLY BELOW MAIN HEADER */}
+      <div className="relative flex min-h-[calc(100dvh-60px)] w-full flex-1 flex-col bg-white/80">
+        {/* MINIMAL TOP BANNER: [Three Lines]   Section Name   [Down Arrow] */}
         <div className="sticky top-0 z-30 border-b border-purple-200/80 bg-white/95 backdrop-blur">
           <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-3 py-2.5 sm:px-6">
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <button
-                type="button"
-                onClick={exitToLobby}
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-purple-200 bg-purple-50 text-[#5b21b6] transition hover:bg-purple-100"
-                aria-label="Back to Communication Skills"
-              >
-                <ArrowLeft className="h-4 w-4" />
-              </button>
+            {/* Left: Three Lines -> Recent Conversations Drawer */}
+            <button
+              type="button"
+              onClick={() => {
+                setBannerOpen(false);
+                setDrawerOpen(true);
+                refreshInBackground(false);
+              }}
+              aria-label="Open recent conversations"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[#5b21b6] transition hover:bg-purple-50"
+            >
+              <Menu className="h-5 w-5"/>
+            </button>
 
-              {/* Clickable banner title + dropdown arrow */}
-              <button
-                type="button"
-                onClick={() => setBannerOpen((v) => !v)}
-                className="flex min-w-0 flex-1 items-center gap-2 rounded-xl px-2 py-1 text-left transition hover:bg-purple-50/80"
-                aria-expanded={bannerOpen}
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="shrink-0 rounded-full bg-purple-100 px-2 py-0.5 text-[10px] font-bold text-[#5b21b6]">
-                      {modeInfo.label}
-                    </span>
-                    <span className="shrink-0 text-[11px] font-semibold capitalize text-zinc-500">
-                      {activeDifficulty} &middot; {activeLangHint.toUpperCase()}
-                    </span>
-                  </div>
-                  <p className="truncate text-xs font-bold text-[#140d29] sm:text-sm">
-                    {activeSession.scenario}
-                  </p>
-                </div>
+            {/* Center: Section Name Only (also clickable to toggle dropdown) */}
+            <button
+              type="button"
+              onClick={() => setBannerOpen((v) => !v)}
+              className="min-w-0 flex-1 truncate px-2 text-center text-sm font-bold text-[#140d29] sm:text-base"
+            >
+              {modeTitle}
+            </button>
 
-                <ChevronDown
-                  className={`h-4 w-4 shrink-0 text-[#5b21b6] transition-transform duration-200 ${
-                    bannerOpen ? "rotate-180" : ""
-                  }`}
-                />
-              </button>
-            </div>
-
-            {!isCompleted && (
-              <button
-                type="button"
-                onClick={handleFinishSession}
-                disabled={busyKey === "finish" || busyKey === "turn" || userTurnCount === 0}
-                className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold text-white shadow-2xs transition disabled:opacity-45 ${
-                  readyToScore
-                    ? "bg-emerald-600 hover:bg-emerald-700"
-                    : "bg-[#5b21b6] hover:bg-[#4c1d95]"
-                }`}
-              >
-                {busyKey === "finish" ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Award className="h-3.5 w-3.5" />
-                )}
-                <span>{busyKey === "finish" ? "Scoring..." : "Finish"}</span>
-              </button>
-            )}
+            {/* Right: Down Arrow Only */}
+            <button
+              type="button"
+              onClick={() => setBannerOpen((v) => !v)}
+              aria-expanded={bannerOpen}
+              aria-label="Toggle session controls"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[#5b21b6] transition hover:bg-purple-50"
+            >
+              <ChevronDown className={`h-5 w-5 transition-transform duration-200 ${bannerOpen ? "rotate-180" : ""}`} />
+            </button>
           </div>
 
-          {/* EXPANDABLE DROPDOWN PANEL (Difficulty, Hints Language, Voice, Structure Hint) */}
+          {/* DROPDOWN PANEL: Difficulty, Coaching Hints Language, Auto-Speak, Speed, Structure Hint, Finish */}
           {bannerOpen && (
-            <div className="border-t border-purple-100 bg-purple-50/70 px-3 py-3 sm:px-6">
-              <div className="mx-auto max-w-4xl space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs font-medium text-[#3b0764]">{activeSession.scenario}</p>
-                  {!isCompleted && (
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                        readyToScore
-                          ? "bg-emerald-100 text-emerald-800"
-                          : "bg-white text-purple-700 ring-1 ring-purple-200"
-                      }`}
-                    >
-                      Turn {userTurnCount} &middot;{" "}
-                      {readyToScore ? "Ready to score" : "Aim for 3+ turns"}
-                    </span>
-                  )}
-                </div>
-
+            <div className="border-t border-purple-100 bg-purple-50/85 px-3 py-3.5 sm:px-6">
+              <div className="mx-auto max-w-3xl space-y-3.5">
                 {!isCompleted && (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
@@ -865,9 +820,9 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                           <button
                             key={d}
                             type="button"
-                            onClick={() => setActiveDifficulty(d)}
+                            onClick={() => setDifficulty(d)}
                             className={`rounded-lg py-1.5 text-xs font-semibold capitalize transition ${
-                              activeDifficulty === d
+                              difficulty === d
                                 ? "bg-[#5b21b6] text-white"
                                 : "text-purple-900 hover:bg-purple-50"
                             }`}
@@ -887,9 +842,9 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                           <button
                             key={opt.code}
                             type="button"
-                            onClick={() => setActiveLangHint(opt.code)}
+                            onClick={() => setLanguageHint(opt.code)}
                             className={`rounded-lg py-1.5 text-xs font-semibold transition ${
-                              activeLangHint === opt.code
+                              languageHint === opt.code
                                 ? "bg-[#5b21b6] text-white"
                                 : "text-purple-900 hover:bg-purple-50"
                             }`}
@@ -902,7 +857,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <div className="flex flex-wrap items-center gap-2">
                   {ttsSupported && (
                     <>
                       <button
@@ -918,9 +873,9 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                         }`}
                       >
                         {autoSpeak ? (
-                          <Volume2 className="h-3.5 w-3.5" />
+                          <Volume2 className="h-3.5 w-3.5"/>
                         ) : (
-                          <VolumeX className="h-3.5 w-3.5" />
+                          <VolumeX className="h-3.5 w-3.5"/>
                         )}
                         Auto-Speak {autoSpeak ? "On" : "Off"}
                       </button>
@@ -945,8 +900,29 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                           : "border-purple-200 bg-white text-[#5b21b6] hover:bg-purple-50"
                       }`}
                     >
-                      <Lightbulb className="h-3.5 w-3.5" />
-                      {showHintCard ? "Hide Structure Hint" : "Structure Hint"}
+                      <Lightbulb className="h-3.5 w-3.5"/>
+                      {showHintCard ? "Hide Structure Hint" : "Show Structure Hint"}
+                    </button>
+                  )}
+
+                  {!isCompleted && (
+                    <button
+                      type="button"
+                      onClick={handleFinishSession}
+                      disabled={
+                        busyKey === "finish" ||
+                        busyKey === "turn" ||
+                        !activeSession ||
+                        userTurnCount === 0
+                      }
+                      className="ml-auto inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-emerald-700 disabled:opacity-45"
+                    >
+                      {busyKey === "finish" ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin"/>
+                      ) : (
+                        <Award className="h-3.5 w-3.5"/>
+                      )}
+                      {busyKey === "finish" ? "Scoring..." : "Finish & Score"}
                     </button>
                   )}
                 </div>
@@ -954,6 +930,98 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
             </div>
           )}
         </div>
+
+        {/* RECENT CONVERSATIONS SLIDE-OVER DRAWER (Left Menu) */}
+        {drawerOpen && (
+          <div className="fixed inset-0 z-50 flex">
+            <div
+              className="fixed inset-0 bg-black/30 backdrop-blur-[1px]"
+              onClick={() => setDrawerOpen(false)}
+            />
+            <aside className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col bg-white shadow-xl">
+              <div className="flex items-center justify-between border-b border-purple-100 px-4 py-3.5">
+                <h2 className="text-sm font-bold text-[#5b21b6]">Recent Conversations</h2>
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(false)}
+                  aria-label="Close drawer"
+                  className="rounded-lg p-1 text-zinc-500 hover:bg-purple-50 hover:text-[#5b21b6]"
+                >
+                  <X className="h-4 w-4"/>
+                </button>
+              </div>
+
+              <div className="space-y-2 border-b border-purple-100 p-3">
+                <button
+                  type="button"
+                  onClick={() => openModeDirectly(activeMode)}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#5b21b6] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#4c1d95]"
+                >
+                  <Plus className="h-3.5 w-3.5"/>
+                  New {modeTitle}
+                </button>
+                <button
+                  type="button"
+                  onClick={exitToLobby}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50/60 px-3 py-2 text-xs font-semibold text-[#5b21b6] transition hover:bg-purple-100"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5"/>
+                  All Communication Modes
+                </button>
+              </div>
+
+              <div className="flex-1 space-y-2 overflow-y-auto p-3">
+                {modeSessions.length === 0 ? (
+                  <p className="py-8 text-center text-xs text-zinc-500">
+                    No previous {modeTitle.toLowerCase()} conversations yet.
+                  </p>
+                ) : (
+                  modeSessions.map((s) => {
+                    const isCurrent = activeSession?.id === s.id;
+                    return (
+                      <div
+                        key={s.id}
+                        className={`flex items-start justify-between gap-2 rounded-xl border p-2.5 transition ${
+                          isCurrent
+                            ? "border-[#5b21b6] bg-purple-50"
+                            : "border-purple-100 bg-white hover:border-purple-300"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleOpenExistingSession(s.id)}
+                          disabled={busyKey === `open-${s.id}`}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <p className="line-clamp-2 text-xs font-semibold text-[#140d29]">
+                            {s.scenario}
+                          </p>
+                          <div className="mt-1 flex items-center gap-1.5 text-[10px] text-zinc-500">
+                            <span>{formatDate(s.created_at)}</span>
+                            {s.status === "completed" && typeof s.overall_score === "number" && (
+                              <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 font-bold text-emerald-800">
+                                {s.overall_score}/100
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteSession(s.id)}
+                          disabled={busyKey === `del-${s.id}`}
+                          aria-label="Delete conversation"
+                          className="rounded-lg p-1 text-zinc-400 hover:bg-red-50 hover:text-red-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5"/>
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </aside>
+          </div>
+        )}
 
         {/* ERROR BANNER */}
         {error && (
@@ -964,14 +1032,14 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
           </div>
         )}
 
-        {/* SCORECARD VIEW */}
+        {/* SCORECARD VIEW (after clicking Finish in dropdown) */}
         {isCompleted && scorecard && (
           <div className="mx-auto w-full max-w-3xl px-3 py-5 sm:px-6">
             <div className="rounded-3xl border border-purple-200 bg-white p-5 shadow-sm sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-4 border-b border-purple-50 pb-5">
                 <div>
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-purple-100 px-3 py-1 text-xs font-semibold text-[#5b21b6]">
-                    <Award className="h-3.5 w-3.5" /> Session Scorecard
+                    <Award className="h-3.5 w-3.5"/> Session Scorecard
                   </span>
                   <h2 className="mt-2 text-xl font-bold text-[#140d29]">
                     Communication Report
@@ -1019,25 +1087,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                 })}
               </div>
 
-              {scorecard.stats && (
-                <div className="mt-4 flex flex-wrap gap-2 text-xs">
-                  <span className="rounded-lg bg-zinc-100 px-3 py-1 font-semibold text-zinc-700">
-                    Turns: {scorecard.stats.turns}
-                  </span>
-                  <span className="rounded-lg bg-zinc-100 px-3 py-1 font-semibold text-zinc-700">
-                    Words: {scorecard.stats.total_words}
-                  </span>
-                  {scorecard.stats.avg_wpm && (
-                    <span className="rounded-lg bg-purple-50 px-3 py-1 font-semibold text-[#5b21b6]">
-                      Avg Pace: {scorecard.stats.avg_wpm} WPM
-                    </span>
-                  )}
-                  <span className="rounded-lg bg-amber-50 px-3 py-1 font-semibold text-amber-800">
-                    Verbal Crutches: {scorecard.stats.total_fillers}
-                  </span>
-                </div>
-              )}
-
               <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div className="rounded-2xl border border-emerald-100 bg-emerald-50/40 p-4">
                   <h3 className="text-xs font-bold uppercase tracking-wide text-emerald-800">
@@ -1065,7 +1114,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
               {scorecard.top_rewrites && scorecard.top_rewrites.length > 0 && (
                 <div className="mt-5 space-y-2.5">
                   <h3 className="text-xs font-bold uppercase tracking-wide text-[#5b21b6]">
-                    Top Phrasing Upgrades (Listen &amp; Repeat)
+                    Top Phrasing Upgrades
                   </h3>
                   {scorecard.top_rewrites.map((rw, idx) => {
                     const rwId = `rewrite-${idx}`;
@@ -1096,11 +1145,11 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                             >
                               {speakingMsgId === rwId ? (
                                 <>
-                                  <Square className="h-3 w-3" /> Stop
+                                  <Square className="h-3 w-3"/> Stop
                                 </>
                               ) : (
                                 <>
-                                  <Play className="h-3 w-3" /> Repeat
+                                  <Play className="h-3 w-3"/> Repeat
                                 </>
                               )}
                             </button>
@@ -1112,23 +1161,14 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                 </div>
               )}
 
-              {scorecard.next_drill && (
-                <div className="mt-5 rounded-2xl border border-purple-200 bg-purple-50/70 p-4">
-                  <p className="text-xs font-bold uppercase tracking-wide text-[#5b21b6]">
-                    Recommended Next 5-Minute Drill
-                  </p>
-                  <p className="mt-1 text-sm font-medium text-[#3b0764]">{scorecard.next_drill}</p>
-                </div>
-              )}
-
               <div className="mt-6 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
-                  onClick={exitToLobby}
+                  onClick={() => openModeDirectly(activeMode)}
                   className="inline-flex items-center gap-2 rounded-xl bg-[#5b21b6] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#4c1d95]"
                 >
-                  <Plus className="h-4 w-4" />
-                  Start New Practice
+                  <Plus className="h-4 w-4"/>
+                  New Practice
                 </button>
                 <button
                   type="button"
@@ -1142,7 +1182,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
           </div>
         )}
 
-        {/* FULL-WIDTH CONVERSATION STREAM (NO NESTED WINDOW) */}
+        {/* FULL-SCREEN CONVERSATION STREAM */}
         {(!isCompleted || showTranscript) && (
           <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-3 pb-36 pt-4 sm:px-6 lg:pb-8">
             {showHintCard && !isCompleted && (
@@ -1183,7 +1223,9 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                         {ttsSupported && (
                           <div className="mt-2.5 flex items-center justify-between gap-3 border-t border-purple-100/80 pt-2 text-[11px] text-zinc-500">
                             <span>
-                              {msg.model && msg.model !== "opener" ? `Coach ? ${msg.model}` : "Coach"}
+                              {msg.model && msg.model !== "opener"
+                                ? `Coach \u00b7 ${msg.model}`
+                                : "Coach"}
                             </span>
                             <button
                               type="button"
@@ -1196,11 +1238,11 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                             >
                               {speakingMsgId === msg.id ? (
                                 <>
-                                  <Square className="h-3 w-3" /> Stop
+                                  <Square className="h-3 w-3"/> Stop
                                 </>
                               ) : (
                                 <>
-                                  <Play className="h-3 w-3" /> Listen
+                                  <Play className="h-3 w-3"/> Listen
                                 </>
                               )}
                             </button>
@@ -1247,7 +1289,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                           </span>
                           {fb?.is_clean && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 font-semibold text-emerald-800">
-                              <CheckCircle2 className="h-3 w-3" /> Natural phrasing
+                              <CheckCircle2 className="h-3 w-3"/> Natural phrasing
                             </span>
                           )}
                         </div>
@@ -1270,11 +1312,11 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                               >
                                 {speakingMsgId === betterId ? (
                                   <>
-                                    <Square className="h-3 w-3" /> Stop
+                                    <Square className="h-3 w-3"/> Stop
                                   </>
                                 ) : (
                                   <>
-                                    <Play className="h-3 w-3" /> Shadow
+                                    <Play className="h-3 w-3"/> Shadow
                                   </>
                                 )}
                               </button>
@@ -1307,7 +1349,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
 
               {busyKey === "turn" && (
                 <div className="inline-flex items-center gap-2 rounded-2xl border border-purple-100 bg-purple-50/70 px-4 py-2.5 text-xs font-semibold text-[#5b21b6]">
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <Loader2 className="h-4 w-4 animate-spin"/>
                   Coach is replying...
                 </div>
               )}
@@ -1317,9 +1359,9 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
           </div>
         )}
 
-        {/* PINNED FULL-WIDTH BOTTOM COMPOSER (like ChatGPT / Gemini) */}
+        {/* COMPACT FULL-WIDTH BOTTOM COMPOSER (Type + Speak + Send) */}
         {!isCompleted && (
-          <div className="fixed bottom-0 left-0 right-0 z-50 border-t border-purple-200/80 bg-white/95 px-3 py-2.5 backdrop-blur lg:sticky lg:z-20 lg:px-6 lg:py-3">
+          <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-purple-200/80 bg-white/95 px-3 py-2.5 backdrop-blur lg:sticky lg:z-20 lg:px-6 lg:py-3">
             <div className="mx-auto max-w-3xl">
               {isRecording && (
                 <div className="mb-2 flex items-center justify-between rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700">
@@ -1335,7 +1377,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                 </div>
               )}
 
-              <div className="flex items-end gap-2">
+              <div className="flex items-end gap-2 rounded-2xl border border-purple-200 bg-purple-50/25 p-1.5 focus-within:border-[#5b21b6] focus-within:bg-white">
                 <textarea
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
@@ -1347,11 +1389,9 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                   }}
                   rows={1}
                   placeholder={
-                    speechSupported
-                      ? "Tap mic to speak or type here..."
-                      : "Type your response here..."
+                    speechSupported ? "Type or tap Speak..." : "Type your message..."
                   }
-                  className="max-h-32 min-h-[44px] w-full resize-none rounded-2xl border border-purple-200 bg-purple-50/25 px-3.5 py-2.5 text-sm text-zinc-800 outline-none focus:border-[#5b21b6] focus:bg-white"
+                  className="max-h-28 min-h-[38px] w-full resize-none bg-transparent px-2.5 py-2 text-sm text-zinc-800 outline-none"
                 />
 
                 {speechSupported && (
@@ -1359,15 +1399,15 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                     type="button"
                     onClick={toggleRecording}
                     disabled={busyKey === "turn"}
-                    aria-label={isRecording ? "Stop recording" : "Start voice input"}
-                    className={`inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-2xl px-3.5 text-xs font-semibold transition ${
+                    aria-label={isRecording ? "Stop speaking" : "Speak"}
+                    className={`inline-flex h-9 shrink-0 items-center gap-1 rounded-xl px-3 text-xs font-semibold transition ${
                       isRecording
                         ? "bg-red-600 text-white hover:bg-red-700"
-                        : "border border-purple-200 bg-purple-50 text-[#5b21b6] hover:bg-purple-100"
+                        : "bg-purple-100 text-[#5b21b6] hover:bg-purple-200/80"
                     }`}
                   >
-                    {isRecording ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-                    <span className="hidden sm:inline">{isRecording ? "Stop" : "Speak"}</span>
+                    {isRecording ? <MicOff className="h-4 w-4"/> : <Mic className="h-4 w-4"/>}
+                    <span>{isRecording ? "Stop" : "Speak"}</span>
                   </button>
                 )}
 
@@ -1375,11 +1415,11 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                   type="button"
                   onClick={handleSendTurn}
                   disabled={busyKey === "turn" || (!draft.trim() && !interimText.trim())}
-                  aria-label="Send response"
-                  className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-2xl bg-[#5b21b6] px-4 text-xs font-semibold text-white shadow-2xs transition hover:bg-[#4c1d95] disabled:opacity-45"
+                  aria-label="Send"
+                  className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl bg-[#5b21b6] px-3.5 text-xs font-semibold text-white transition hover:bg-[#4c1d95] disabled:opacity-45"
                 >
-                  <Send className="h-4 w-4" />
-                  <span className="hidden sm:inline">Send</span>
+                  <Send className="h-3.5 w-3.5"/>
+                  <span>Send</span>
                 </button>
               </div>
             </div>
@@ -1390,180 +1430,233 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   }
 
   // =====================================================================
-  // VIEW 2: MODE-SPECIFIC "CONFIGURE YOUR PRACTICE SESSION"
+  // VIEW 2: SUGGESTIONS REPORT (Across Fluency, GD, Viva, Grammar, Structure)
   // =====================================================================
-  if (setupMode && setupPreset) {
+  if (showSuggestions) {
+    const dims = suggestions?.dimensions;
     return (
-      <div className="mx-auto max-w-2xl space-y-5">
+      <div className="space-y-5">
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={() => {
-              setSetupMode(null);
-              setError("");
-            }}
+            onClick={() => setShowSuggestions(false)}
+            aria-label="Back to Communication Skills"
             className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-purple-200 bg-white text-[#5b21b6] shadow-2xs transition hover:bg-purple-50"
-            aria-label="Back to Communication modes"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-4 w-4"/>
           </button>
           <div>
-            <span className="rounded-full bg-purple-100 px-2.5 py-0.5 text-[11px] font-semibold text-[#5b21b6]">
-              {MODE_META[setupMode]?.badge ?? "Practice"}
-            </span>
-            <h1 className="mt-1 text-xl font-bold tracking-tight text-[#5b21b6] sm:text-2xl">
-              {setupPreset.title}
-            </h1>
-            <p className="text-xs text-zinc-600 sm:text-sm">{setupPreset.subtitle}</p>
+            <h1 className="text-2xl font-bold tracking-tight text-[#5b21b6]">Suggestions</h1>
+            <p className="text-xs text-zinc-600 sm:text-sm">
+              Improvements and recurring mistakes across conversation, GD, viva, grammar, fluency, and structure.
+            </p>
           </div>
         </div>
 
-        {error && (
-          <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
-            {error}
+        {loadingSuggestions ? (
+          <div className="rounded-3xl border border-purple-100 bg-white p-10 text-center text-sm text-[#5b21b6]">
+            Analyzing your practice history...
           </div>
-        )}
-
-        <section className="rounded-3xl border border-purple-100 bg-white p-5 shadow-sm sm:p-6">
-          <div className="flex items-center gap-2 border-b border-purple-50 pb-3">
-            <Sparkles className="h-5 w-5 text-[#5b21b6]" />
-            <h2 className="text-base font-bold text-[#5b21b6]">
-              Configure Your Practice Session
+        ) : !suggestions || !suggestions.has_data ? (
+          <div className="rounded-3xl border border-purple-100 bg-white p-8 text-center">
+            <Sparkles className="mx-auto h-7 w-7 text-[#5b21b6]"/>
+            <h2 className="mt-3 text-base font-bold text-[#140d29]">
+              No communication insights yet
             </h2>
+            <p className="mx-auto mt-1 max-w-md text-xs text-zinc-600">
+              Start a quick practice in AI Conversation, Group Discussion, Viva &amp; Pitch, or Grammar Polisher. Your mistakes, verbal crutches, and personalized improvement tips will appear here automatically.
+            </p>
           </div>
-
-          <div className="mt-4 space-y-4">
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wide text-zinc-600">
-                Choose a Scenario
-              </label>
-              <div className="mt-2 grid grid-cols-1 gap-2">
-                {setupPreset.scenarios.map((sc) => {
-                  const active = !customScenario.trim() && selectedScenario === sc;
+        ) : (
+          <div className="space-y-5">
+            {/* 4 Skill Dimensions: Fluency, Grammar, Vocabulary, Structure */}
+            <section className="rounded-3xl border border-purple-100 bg-white p-5 shadow-2xs">
+              <h2 className="text-sm font-bold text-[#5b21b6]">
+                Skill Breakdown (Fluency, Grammar, Structure &amp; Vocabulary)
+              </h2>
+              <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {(
+                  [
+                    { key: "fluency", label: "Fluency" },
+                    { key: "grammar", label: "Grammar" },
+                    { key: "structure", label: "Structure" },
+                    { key: "vocabulary", label: "Vocabulary" },
+                  ] as const
+                ).map((d) => {
+                  const val = dims?.[d.key] ?? null;
                   return (
-                    <button
-                      key={sc}
-                      type="button"
-                      onClick={() => {
-                        setSelectedScenario(sc);
-                        setCustomScenario("");
-                      }}
-                      className={`rounded-xl border px-3.5 py-2.5 text-left text-xs font-medium transition sm:text-sm ${
-                        active
-                          ? "border-[#5b21b6] bg-purple-50 text-[#3b0764]"
-                          : "border-purple-100 bg-white text-zinc-700 hover:bg-purple-50/40"
-                      }`}
+                    <div
+                      key={d.key}
+                      className="rounded-2xl border border-purple-100 bg-purple-50/40 p-3.5"
                     >
-                      {sc}
-                    </button>
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-purple-900">{d.label}</span>
+                        <span className="text-sm font-bold text-[#5b21b6]">
+                          {val !== null ? `${val}/10` : "\u2014"}
+                        </span>
+                      </div>
+                      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-purple-100">
+                        <div
+                          className="h-full rounded-full bg-[#5b21b6]"
+                          style={{ width: `${val !== null ? Math.min(100, val * 10) : 0}%` }}
+                        />
+                      </div>
+                    </div>
                   );
                 })}
               </div>
-            </div>
 
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wide text-zinc-600">
-                Or Enter Your Own Topic (optional)
-              </label>
-              <input
-                type="text"
-                value={customScenario}
-                onChange={(e) => setCustomScenario(e.target.value)}
-                maxLength={160}
-                placeholder="e.g., Explaining my YOLO Border Surveillance project in an interview"
-                className="mt-1.5 w-full rounded-xl border border-purple-200 bg-white px-3.5 py-2.5 text-sm text-zinc-800 outline-none focus:border-[#5b21b6]"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wide text-zinc-600">
-                  Difficulty
-                </label>
-                <div className="mt-1.5 grid grid-cols-3 gap-1 rounded-xl bg-purple-50/80 p-1">
-                  {DIFFICULTIES.map((d) => (
-                    <button
-                      key={d}
-                      type="button"
-                      onClick={() => setDifficulty(d)}
-                      className={`rounded-lg py-1.5 text-xs font-semibold capitalize transition ${
-                        difficulty === d
-                          ? "bg-[#5b21b6] text-white shadow-2xs"
-                          : "text-purple-900 hover:bg-white/70"
-                      }`}
-                    >
-                      {d}
-                    </button>
-                  ))}
-                </div>
+              {/* Track Breakdown (Conversation, GD, Viva, Polisher) */}
+              <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                {suggestions.mode_summary.map((ms) => (
+                  <div
+                    key={ms.mode}
+                    className="rounded-xl border border-purple-100/80 bg-zinc-50/70 px-3 py-2 text-xs"
+                  >
+                    <p className="font-semibold text-[#140d29]">{ms.label}</p>
+                    <p className="mt-0.5 text-[11px] text-zinc-500">
+                      {ms.sessions} session{ms.sessions === 1 ? "" : "s"}
+                      {ms.avg_score !== null ? ` \u00b7 Avg ${ms.avg_score}/100` : ""}
+                    </p>
+                  </div>
+                ))}
               </div>
+            </section>
 
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wide text-zinc-600">
-                  Coaching Hints Language
-                </label>
-                <div className="mt-1.5 grid grid-cols-4 gap-1 rounded-xl bg-purple-50/80 p-1">
-                  {LANG_OPTIONS.map((l) => (
-                    <button
-                      key={l.code}
-                      type="button"
-                      onClick={() => setLanguageHint(l.code)}
-                      className={`rounded-lg py-1.5 text-xs font-semibold transition ${
-                        languageHint === l.code
-                          ? "bg-[#5b21b6] text-white shadow-2xs"
-                          : "text-purple-900 hover:bg-white/70"
-                      }`}
-                    >
-                      {l.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+            {/* Key Improvements & Strengths */}
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <section className="rounded-3xl border border-amber-100 bg-white p-5 shadow-2xs">
+                <h2 className="text-sm font-bold text-amber-800">What Needs Improvement</h2>
+                {suggestions.improvements.length === 0 ? (
+                  <p className="mt-2 text-xs text-zinc-500">
+                    Finish a session from the top dropdown to generate detailed improvement points.
+                  </p>
+                ) : (
+                  <ul className="mt-2.5 list-disc space-y-2 pl-4 text-sm text-zinc-700">
+                    {suggestions.improvements.map((imp, idx) => (
+                      <li key={idx}>{imp}</li>
+                    ))}
+                  </ul>
+                )}
+
+                {suggestions.top_crutches.length > 0 && (
+                  <div className="mt-4 border-t border-amber-100 pt-3">
+                    <p className="text-xs font-semibold text-amber-900">
+                      Repeated Verbal Crutches Detected:
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {suggestions.top_crutches.map((c) => (
+                        <span
+                          key={c.word}
+                          className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800 ring-1 ring-amber-200"
+                        >
+                          &ldquo;{c.word}&rdquo; &times;{c.count}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </section>
+
+              <section className="rounded-3xl border border-emerald-100 bg-white p-5 shadow-2xs">
+                <h2 className="text-sm font-bold text-emerald-800">What You Are Doing Well</h2>
+                {suggestions.strengths.length === 0 ? (
+                  <p className="mt-2 text-xs text-zinc-500">
+                    Complete a scored session to track your strongest speaking habits here.
+                  </p>
+                ) : (
+                  <ul className="mt-2.5 list-disc space-y-2 pl-4 text-sm text-zinc-700">
+                    {suggestions.strengths.map((st, idx) => (
+                      <li key={idx}>{st}</li>
+                    ))}
+                  </ul>
+                )}
+                {suggestions.avg_wpm && (
+                  <p className="mt-4 rounded-xl bg-purple-50 px-3 py-2 text-xs font-semibold text-[#5b21b6]">
+                    Average Speaking Pace: {suggestions.avg_wpm} WPM (ideal conversational pace is 120&ndash;150 WPM)
+                  </p>
+                )}
+              </section>
             </div>
 
-            <button
-              type="button"
-              onClick={handleStartSession}
-              disabled={busyKey === "start"}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#5b21b6] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#4c1d95] disabled:opacity-60"
-            >
-              {busyKey === "start" ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+            {/* Concrete Mistakes & Better Phrasings */}
+            <section className="rounded-3xl border border-purple-100 bg-white p-5 shadow-2xs">
+              <h2 className="text-sm font-bold text-[#5b21b6]">
+                Recent Mistakes &amp; Better Ways to Say Them
+              </h2>
+              {suggestions.recent_mistakes.length === 0 ? (
+                <p className="mt-2 text-xs text-zinc-500">
+                  No phrasing corrections recorded yet. Keep practicing and any grammar or clarity upgrades will appear here.
+                </p>
               ) : (
-                <Mic className="h-4 w-4" />
+                <div className="mt-3 space-y-2.5">
+                  {suggestions.recent_mistakes.map((m, idx) => {
+                    const mId = `sugg-mistake-${idx}`;
+                    return (
+                      <div
+                        key={idx}
+                        className="rounded-2xl border border-purple-100 bg-purple-50/35 p-3.5 text-sm"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="space-y-1">
+                            <span className="inline-block rounded-full bg-purple-100 px-2 py-0.5 text-[10px] font-semibold text-[#5b21b6]">
+                              {m.mode}
+                            </span>
+                            <p className="text-xs text-zinc-500">
+                              <span className="font-semibold text-zinc-700">You said:</span> {m.said}
+                            </p>
+                            <p className="font-semibold text-[#3b0764]">
+                              <span className="text-[#5b21b6]">Better:</span> {m.better}
+                            </p>
+                            {m.why && <p className="text-xs text-zinc-600">{m.why}</p>}
+                          </div>
+
+                          {ttsSupported && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                speakingMsgId === mId
+                                  ? stopSpeaking()
+                                  : speakText(m.better, mId)
+                              }
+                              className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-purple-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#5b21b6] hover:bg-purple-50"
+                            >
+                              {speakingMsgId === mId ? (
+                                <>
+                                  <Square className="h-3 w-3"/> Stop
+                                </>
+                              ) : (
+                                <>
+                                  <Play className="h-3 w-3"/> Listen
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
-              {busyKey === "start" ? "Starting Session..." : "Start Speaking Practice"}
-            </button>
+            </section>
           </div>
-        </section>
+        )}
       </div>
     );
   }
 
   // =====================================================================
-  // VIEW 3: CLEAN LOBBY (4 Mode Cards + Recent Sessions ? NO inline setup card)
+  // VIEW 3: CLEAN LOBBY (Suggestions Banner First + 4 Clean Mode Cards)
   // =====================================================================
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#5b21b6] sm:text-3xl">
-            Communication Skills
-          </h1>
-          <p className="mt-1 text-sm text-zinc-600">
-            Select a practice mode to configure and start a live voice or text session.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={loadLobbyData}
-          disabled={loadingInit}
-          className="inline-flex items-center gap-2 rounded-xl border border-purple-200 bg-white px-4 py-2 text-xs font-semibold text-[#5b21b6] shadow-2xs transition hover:bg-purple-50 disabled:opacity-60"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loadingInit ? "animate-spin" : ""}`} />
-          Refresh
-        </button>
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight text-[#5b21b6] sm:text-3xl">
+          Communication Skills
+        </h1>
+        <p className="mt-1 text-sm text-zinc-600">
+          Tap Suggestions to review your mistakes, or open any mode to start practicing right away.
+        </p>
       </div>
 
       {error && (
@@ -1572,138 +1665,47 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
         </div>
       )}
 
-      {/* Personal Progress Strip */}
-      {lobbyStats.total > 0 && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-2xl border border-purple-100 bg-white px-4 py-3 shadow-2xs">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-purple-700">
-              Total Sessions
-            </p>
-            <p className="mt-1 text-2xl font-bold text-[#3b0764]">{lobbyStats.total}</p>
+      {/* FIRST BANNER: Clean Suggestions Card (no arrow, no extra link text) */}
+      <button
+        type="button"
+        onClick={openSuggestionsView}
+        className="w-full rounded-3xl border border-purple-200 bg-gradient-to-r from-purple-50 via-white to-purple-50/70 p-5 text-left shadow-2xs transition hover:border-[#5b21b6] hover:shadow-md"
+      >
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#5b21b6] text-white">
+            <Sparkles className="h-5 w-5"/>
           </div>
-          <div className="rounded-2xl border border-purple-100 bg-white px-4 py-3 shadow-2xs">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-purple-700">
-              Scored Reports
-            </p>
-            <p className="mt-1 text-2xl font-bold text-[#3b0764]">{lobbyStats.completed}</p>
-          </div>
-          <div className="rounded-2xl border border-purple-100 bg-white px-4 py-3 shadow-2xs">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-purple-700">
-              Average Score
-            </p>
-            <p className="mt-1 text-2xl font-bold text-[#5b21b6]">
-              {lobbyStats.avgScore !== null ? `${lobbyStats.avgScore}/100` : "\u2014"}
-            </p>
-          </div>
-          <div className="rounded-2xl border border-purple-100 bg-white px-4 py-3 shadow-2xs">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-purple-700">
-              Best Score
-            </p>
-            <p className="mt-1 text-2xl font-bold text-emerald-700">
-              {lobbyStats.bestScore !== null ? `${lobbyStats.bestScore}/100` : "\u2014"}
+          <div>
+            <h2 className="text-base font-bold text-[#140d29]">Suggestions</h2>
+            <p className="mt-0.5 text-xs text-zinc-600">
+              Improvements needed and mistakes spotted across fluency, GD, viva, structure, and grammar.
             </p>
           </div>
         </div>
-      )}
+      </button>
 
-      {/* 4 Practice Mode Cards */}
+      {/* 4 CLEAN PRACTICE MODE CARDS (Direct open, no Configure & Start, no Recent list here) */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {presets.map((p) => (
+        {PRACTICE_MODES.map((m) => (
           <button
-            key={p.mode}
+            key={m.mode}
             type="button"
-            onClick={() => openModeSetup(p.mode)}
-            className="group flex flex-col justify-between rounded-3xl border border-purple-100 bg-white p-5 text-left shadow-2xs transition hover:-translate-y-0.5 hover:border-[#5b21b6] hover:shadow-md"
+            onClick={() => openModeDirectly(m.mode)}
+            className="group rounded-3xl border border-purple-100 bg-white p-5 text-left shadow-2xs transition hover:-translate-y-0.5 hover:border-[#5b21b6] hover:shadow-md"
           >
-            <div>
-              <div className="flex items-center justify-between">
-                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-purple-100 text-[#5b21b6] transition group-hover:bg-[#5b21b6] group-hover:text-white">
-                  <ModeIcon mode={p.mode} className="h-5 w-5" />
-                </div>
-                <span className="rounded-full bg-purple-50 px-3 py-1 text-[11px] font-semibold text-[#5b21b6]">
-                  {MODE_META[p.mode]?.badge ?? "Practice"}
-                </span>
+            <div className="flex items-center justify-between">
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-purple-100 text-[#5b21b6] transition group-hover:bg-[#5b21b6] group-hover:text-white">
+                <ModeIcon mode={m.mode} className="h-5 w-5" />
               </div>
-              <h2 className="mt-4 text-base font-bold text-[#140d29]">{p.title}</h2>
-              <p className="mt-1 text-xs leading-relaxed text-zinc-600">{p.subtitle}</p>
+              <span className="rounded-full bg-purple-50 px-3 py-1 text-[11px] font-semibold text-[#5b21b6]">
+                {m.badge}
+              </span>
             </div>
-            <p className="mt-4 text-xs font-semibold text-[#5b21b6] group-hover:underline">
-              Configure &amp; Start &rarr;
-            </p>
+            <h2 className="mt-4 text-base font-bold text-[#140d29]">{m.title}</h2>
+            <p className="mt-1 text-xs leading-relaxed text-zinc-600">{m.subtitle}</p>
           </button>
         ))}
       </div>
-
-      {/* Recent Practice Sessions */}
-      <section className="rounded-3xl border border-purple-100 bg-white p-5 shadow-2xs">
-        <div className="flex items-center justify-between border-b border-purple-50 pb-3">
-          <div className="flex items-center gap-2">
-            <Clock className="h-5 w-5 text-[#5b21b6]" />
-            <h2 className="text-base font-bold text-[#5b21b6]">Recent Sessions</h2>
-          </div>
-          <span className="text-xs font-medium text-zinc-500">{sessions.length} saved</span>
-        </div>
-
-        <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          {loadingInit ? (
-            <p className="col-span-full py-6 text-center text-xs text-zinc-500">
-              Loading your history...
-            </p>
-          ) : sessions.length === 0 ? (
-            <div className="col-span-full rounded-2xl border border-dashed border-purple-200 bg-purple-50/40 p-6 text-center text-xs text-zinc-500">
-              No practice sessions yet. Tap any mode above to start your first session!
-            </div>
-          ) : (
-            sessions.map((s) => (
-              <div
-                key={s.id}
-                className="rounded-2xl border border-purple-100 bg-purple-50/25 p-3.5 transition hover:border-purple-300"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenSession(s.id)}
-                    disabled={busyKey === `open-${s.id}`}
-                    className="flex-1 text-left"
-                  >
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="rounded-full bg-purple-100 px-2 py-0.5 text-[10px] font-semibold text-[#5b21b6]">
-                        {MODE_META[s.mode]?.label ?? s.mode}
-                      </span>
-                      {s.status === "completed" && typeof s.overall_score === "number" ? (
-                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                          Score: {s.overall_score}/100
-                        </span>
-                      ) : (
-                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                          In Progress
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-1.5 line-clamp-2 text-xs font-semibold text-[#140d29]">
-                      {s.scenario}
-                    </p>
-                    <p className="mt-1 text-[11px] text-zinc-500">
-                      {formatDate(s.created_at)} &middot;{" "}
-                      <span className="capitalize">{s.difficulty}</span>
-                    </p>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteSession(s.id)}
-                    disabled={busyKey === `del-${s.id}`}
-                    aria-label="Delete session"
-                    className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-red-50 hover:text-red-600"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </section>
     </div>
   );
 }
