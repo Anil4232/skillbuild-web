@@ -354,7 +354,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   const [isRecording, setIsRecording] = useState(false);
   const [speechSupported, setSpeechSupported] = useState(false);
   const [ttsSupported, setTtsSupported] = useState(false);
-  const [autoSpeak, setAutoSpeak] = useState(true);
+  const [autoSpeak, setAutoSpeak] = useState(false);
   const [speechRate, setSpeechRate] = useState<number>(1.0);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
 
@@ -388,7 +388,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const speakTimerRef = useRef<number | null>(null);
-  const autoSpeakRef = useRef<boolean>(true);
+  const autoSpeakRef = useRef<boolean>(false);
   const speechRateRef = useRef<number>(1.0);
   const extraThinkingRef = useRef<boolean>(false);
 
@@ -416,14 +416,11 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       setLanguageHint(savedLang);
     }
 
-    const savedAutoSpeak = window.localStorage.getItem("sb_comm_autospeak");
-    if (savedAutoSpeak === "false") {
-      setAutoSpeak(false);
-      autoSpeakRef.current = false;
-    } else if (savedAutoSpeak === "true") {
-      setAutoSpeak(true);
-      autoSpeakRef.current = true;
-    }
+    window.localStorage.removeItem("sb_comm_autospeak");
+    const savedAutoSpeak = window.localStorage.getItem("sb_comm_autospeak_v2");
+    const shouldAutoSpeak = savedAutoSpeak === "true";
+    setAutoSpeak(shouldAutoSpeak);
+    autoSpeakRef.current = shouldAutoSpeak;
 
     const savedRate = window.localStorage.getItem("sb_comm_rate");
     if (savedRate === "0.85" || savedRate === "1") {
@@ -621,7 +618,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     setAutoSpeak(next);
     if (typeof window !== "undefined") {
       try {
-        window.localStorage.setItem("sb_comm_autospeak", next ? "true" : "false");
+        window.localStorage.setItem("sb_comm_autospeak_v2", next ? "true" : "false");
       } catch {
         // Ignore storage errors
       }
