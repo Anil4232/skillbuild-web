@@ -14,6 +14,7 @@ import {
   MessageSquare,
   Mic,
   MicOff,
+  PhoneCall,
   Pencil,
   Play,
   Plus,
@@ -1766,13 +1767,13 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
               )}
 
               {isRecording && (
-                <div className="mb-2 flex items-center justify-between rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700">
-                  <span className="flex items-center gap-2">
+                <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700">
+                  <span className="inline-flex shrink-0 items-center gap-1.5">
                     <span className="h-2 w-2 animate-pulse rounded-full bg-red-600" />
                     Listening...
                   </span>
                   {interimText && (
-                    <span className="max-w-[65%] truncate italic font-normal text-red-600">
+                    <span className="min-w-0 break-words font-normal italic text-red-600">
                       {interimText}
                     </span>
                   )}
@@ -1824,8 +1825,27 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
 
                 {/* sb-composer-actions */}
                 <div className="flex items-center justify-end gap-2">
+                  {speechSupported && (
+                    <button
+                      type="button"
+                      onClick={toggleRecording}
+                      disabled={busyKey === "turn"}
+                      aria-label={isRecording ? "Stop dictation" : "Voice typing"}
+                      title={isRecording ? "Stop dictation" : "Dictate into text box"}
+                      className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition disabled:opacity-45 ${
+                        isRecording
+                          ? "bg-red-600 text-white hover:bg-red-700"
+                          : "border border-purple-200 bg-white text-[#5b21b6] hover:bg-purple-50"
+                      }`}
+                    >
+                      {isRecording ? (
+                        <MicOff className="h-4 w-4" />
+                      ) : (
+                        <Mic className="h-4 w-4" />
+                      )}
+                    </button>
+                  )}
 
-                {
                   <button
                     type="button"
                     onClick={() => {
@@ -1836,28 +1856,24 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                       setLiveCallOpen(true);
                     }}
                     disabled={busyKey === "turn"}
-                    aria-label={isRecording ? "Stop speaking" : "Speak"}
-                    className={`inline-flex h-9 shrink-0 items-center gap-1 rounded-xl px-3 text-xs font-semibold transition ${
-                      isRecording
-                        ? "bg-red-600 text-white hover:bg-red-700"
-                        : "bg-purple-100 text-[#5b21b6] hover:bg-purple-200/80"
-                    }`}
+                    aria-label="Start live voice call"
+                    title="Live voice call"
+                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-purple-100 px-3 text-xs font-semibold text-[#5b21b6] transition hover:bg-purple-200/80 disabled:opacity-45"
                   >
-                    {isRecording ? <MicOff className="h-4 w-4"/> : <Mic className="h-4 w-4"/>}
-                    <span>{isRecording ? "Stop" : "Speak"}</span>
+                    <PhoneCall className="h-3.5 w-3.5" />
+                    <span>Speak</span>
                   </button>
-                }
 
-                <button
-                  type="button"
-                  onClick={handleSendTurn}
-                  disabled={busyKey === "turn" || (!draft.trim() && !interimText.trim())}
-                  aria-label="Send"
-                  className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl bg-[#5b21b6] px-3.5 text-xs font-semibold text-white transition hover:bg-[#4c1d95] disabled:opacity-45"
-                >
-                  <Send className="h-3.5 w-3.5"/>
-                  <span>Send</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={handleSendTurn}
+                    disabled={busyKey === "turn" || (!draft.trim() && !interimText.trim())}
+                    aria-label="Send"
+                    className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl bg-[#5b21b6] px-3.5 text-xs font-semibold text-white transition hover:bg-[#4c1d95] disabled:opacity-45"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>Send</span>
+                  </button>
                 </div>
               </div>
             </div>
