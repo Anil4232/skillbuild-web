@@ -1456,7 +1456,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
 
         {/* FULL-SCREEN CONVERSATION STREAM */}
         {(!isCompleted || showTranscript) && (
-          <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-3 pb-36 pt-4 sm:px-6 lg:pb-8">
+          <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-3 pb-44 pt-4 sm:px-6 lg:pb-8">
             <div className="flex-1 space-y-5">
               {messages.map((msg) => {
                 const isUser = msg.role === "user";
@@ -1734,7 +1734,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                 </div>
               )}
 
-              <div className="flex items-end gap-2 rounded-2xl border border-purple-200 bg-purple-50/25 p-1.5 focus-within:border-[#5b21b6] focus-within:bg-white">
+              <div className="flex flex-col gap-1.5 rounded-2xl border border-purple-200 bg-purple-50/25 p-2 focus-within:border-[#5b21b6] focus-within:bg-white">
                 <textarea
                   ref={composerInputRef}
                   value={draft}
@@ -1759,6 +1759,9 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                   }
                   className="sb-autogrow max-h-36 min-h-[38px] w-full resize-none overflow-y-auto bg-transparent px-2.5 py-2 text-sm leading-5 text-zinc-800 outline-none"
                 />
+
+                {/* sb-composer-actions */}
+                <div className="flex items-center justify-end gap-2">
 
                 {speechSupported && (
                   <button
@@ -1787,6 +1790,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                   <Send className="h-3.5 w-3.5"/>
                   <span>Send</span>
                 </button>
+                </div>
               </div>
             </div>
           </div>
