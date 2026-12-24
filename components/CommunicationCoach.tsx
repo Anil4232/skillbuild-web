@@ -1136,7 +1136,13 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                   {!isCompleted && (
                     <button
                       type="button"
-                      onClick={() => setShowHintCard((v) => !v)}
+                      onClick={() => {
+                        setShowHintCard((v) => {
+                          const next = !v;
+                          if (next) setBannerOpen(false);
+                          return next;
+                        });
+                      }}
                       className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
                         showHintCard
                           ? "border-[#5b21b6] bg-purple-100 text-[#5b21b6]"
@@ -1428,26 +1434,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
         {/* FULL-SCREEN CONVERSATION STREAM */}
         {(!isCompleted || showTranscript) && (
           <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-3 pb-36 pt-4 sm:px-6 lg:pb-8">
-            {showHintCard && !isCompleted && (
-              <div className="mb-4 rounded-2xl border border-purple-200 bg-purple-50/80 p-3.5 text-xs text-purple-950">
-                <div className="flex items-center justify-between">
-                  <p className="font-bold text-[#5b21b6]">{hintGuide.title}</p>
-                  <button
-                    type="button"
-                    onClick={() => setShowHintCard(false)}
-                    className="text-[11px] font-semibold text-purple-700 hover:underline"
-                  >
-                    Hide
-                  </button>
-                </div>
-                <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-zinc-700">
-                  {hintGuide.steps.map((step, idx) => (
-                    <li key={idx}>{step}</li>
-                  ))}
-                </ol>
-              </div>
-            )}
-
             <div className="flex-1 space-y-5">
               {messages.map((msg) => {
                 const isUser = msg.role === "user";
@@ -1674,6 +1660,26 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
         {!isCompleted && (
           <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-purple-200/80 bg-white/95 px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur lg:sticky lg:z-20 lg:px-6 lg:py-3">
             <div className="mx-auto max-w-3xl">
+              {showHintCard && (
+                <div className="mb-2 max-h-40 overflow-y-auto rounded-2xl border border-purple-200 bg-purple-50/95 p-3 text-xs text-purple-950 shadow-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-bold text-[#5b21b6]">{hintGuide.title}</p>
+                    <button
+                      type="button"
+                      onClick={() => setShowHintCard(false)}
+                      className="text-[11px] font-semibold text-purple-700 hover:underline"
+                    >
+                      Hide
+                    </button>
+                  </div>
+                  <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-zinc-700">
+                    {hintGuide.steps.map((step, idx) => (
+                      <li key={idx}>{step}</li>
+                    ))}
+                  </ol>
+                </div>
+              )}
+
               {isRecording && (
                 <div className="mb-2 flex items-center justify-between rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700">
                   <span className="flex items-center gap-2">
