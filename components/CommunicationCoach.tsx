@@ -499,6 +499,29 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     return () => window.removeEventListener("focus", onFocus);
   }, [refreshInBackground]);
 
+  const resizeComposer = useCallback(() => {
+    const el = composerInputRef.current;
+    if (!el) return;
+    if (
+      typeof CSS !== "undefined" &&
+      typeof CSS.supports === "function" &&
+      CSS.supports("field-sizing", "content")
+    ) {
+      el.style.height = "";
+      el.style.overflowY = "auto";
+      return;
+    }
+    el.style.height = "0px";
+    const maxHeight = 144;
+    const nextHeight = Math.min(el.scrollHeight, maxHeight);
+    el.style.height = `${Math.max(nextHeight, 38)}px`;
+    el.style.overflowY = el.scrollHeight > maxHeight ? "auto" : "hidden";
+  }, []);
+
+  useEffect(() => {
+    resizeComposer();
+  }, [draft, activeMode, editingMsgId, resizeComposer]);
+
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, busyKey]);
@@ -1716,6 +1739,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                   ref={composerInputRef}
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
+                  onInput={resizeComposer}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey) {
                       e.preventDefault();
@@ -1733,7 +1757,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                       ? "Type or tap Speak..."
                       : "Type your message..."
                   }
-                  className="max-h-28 min-h-[38px] w-full resize-none bg-transparent px-2.5 py-2 text-sm text-zinc-800 outline-none"
+                  className="sb-autogrow max-h-36 min-h-[38px] w-full resize-none overflow-y-auto bg-transparent px-2.5 py-2 text-sm leading-5 text-zinc-800 outline-none"
                 />
 
                 {speechSupported && (

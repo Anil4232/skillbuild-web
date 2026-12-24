@@ -117,3 +117,12 @@ html, body {
   max-width: 100%;
   overflow-x: clip;
 }
+
+/* sb-autogrow: native CSS auto-expand for chat composer */
+textarea.sb-autogrow {
+  field-sizing: content;
+  width: 100%;
+  min-height: 38px;
+  max-height: 144px;
+  overflow-y: auto;
+}
