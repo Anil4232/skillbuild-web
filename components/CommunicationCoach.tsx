@@ -875,6 +875,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       const urlParams = new URLSearchParams(window.location.search);
       urlParams.delete("mode");
       urlParams.delete("view");
+      urlParams.delete("call");
       if (target?.mode) urlParams.set("mode", target.mode);
       else if (target?.view) urlParams.set("view", target.view);
       const qs = urlParams.toString();
@@ -1014,6 +1015,17 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   useEffect(() => {
     if (typeof window === "undefined") return;
     commBasePathRef.current = window.location.pathname;
+
+    const initParams = new URLSearchParams(window.location.search);
+    if (initParams.has("call")) {
+      initParams.delete("call");
+      const qs = initParams.toString();
+      window.history.replaceState(
+        window.history.state,
+        "",
+        `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`
+      );
+    }
 
     const syncFromLocation = () => {
       if (window.location.pathname !== commBasePathRef.current) return;
@@ -1421,6 +1433,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     shouldScore: boolean;
   }) {
     setLiveCallOpen(false);
+    setUnsavedCall(null);
     const savedSession = payload.session as unknown as CommSession;
     const savedMsgs = payload.messages as unknown as CommMessage[];
 
@@ -2271,7 +2284,20 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
               .filter((m) => !m.pending && m.model !== "opener")
               .slice(-6)
               .map((m) => ({ role: m.role, content: m.content }))}
-            onClose={() => setLiveCallOpen(false)}
+            onClose={() => {
+              setLiveCallOpen(false);
+              try {
+                const rawBackup = window.localStorage.getItem(UNSAVED_CALL_STORAGE_KEY);
+                if (rawBackup) {
+                  const parsed = JSON.parse(rawBackup) as UnsavedCallBackup;
+                  if (parsed && Array.isArray(parsed.turns) && parsed.turns.length > 0) {
+                    setUnsavedCall(parsed);
+                  }
+                }
+              } catch {
+                // Ignore malformed local backup
+              }
+            }}
             onSaved={(payload) => void handleLiveCallSaved(payload)}
           />
         )}

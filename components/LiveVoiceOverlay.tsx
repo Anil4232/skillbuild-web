@@ -121,6 +121,25 @@ export default function LiveVoiceOverlay({
   const [micLevel, setMicLevel] = useState(0);
   const [copiedTranscript, setCopiedTranscript] = useState(false);
 
+  // Keep latest props in refs so parent re-renders NEVER tear down the live WebRTC call
+  const modeRef = useRef(mode);
+  const difficultyRef = useRef(difficulty);
+  const languageHintRef = useRef(languageHint);
+  const existingSessionIdRef = useRef(existingSessionId);
+  const recentContextRef = useRef(recentContext);
+  const onCloseRef = useRef(onClose);
+  const onSavedRef = useRef(onSaved);
+
+  useEffect(() => {
+    modeRef.current = mode;
+    difficultyRef.current = difficulty;
+    languageHintRef.current = languageHint;
+    existingSessionIdRef.current = existingSessionId;
+    recentContextRef.current = recentContext;
+    onCloseRef.current = onClose;
+    onSavedRef.current = onSaved;
+  });
+
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -130,11 +149,14 @@ export default function LiveVoiceOverlay({
   const unsavedTurnsRef = useRef<LiveTurn[]>([]);
   const endingRef = useRef(false);
   const pausedRef = useRef(false);
-  const startedRef = useRef(false);
+  const savedRef = useRef(false);
   const mutedRef = useRef(false);
+  const bootRunIdRef = useRef(0);
   const reconnectCountRef = useRef(0);
   const interactionIdRef = useRef<string | null>(null);
   const authTokenRef = useRef<string | null>(null);
+  const pushedCallHistoryRef = useRef(false);
+  const ignorePopstateRef = useRef(false);
   const hangUpRef = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
@@ -144,6 +166,45 @@ export default function LiveVoiceOverlay({
   useEffect(() => {
     mutedRef.current = muted;
   }, [muted]);
+
+  const flushBackup = useCallback(() => {
+    if (savedRef.current) return;
+    const turns = mergeCaptionTurns(captionsRef.current);
+    if (turns.length === 0) return;
+    try {
+      window.localStorage.setItem(
+        UNSAVED_CALL_STORAGE_KEY,
+        JSON.stringify({
+          mode: modeRef.current,
+          difficulty: difficultyRef.current,
+          language_hint: languageHintRef.current,
+          session_id: existingSessionIdRef.current || null,
+          turns,
+          shouldScore: false,
+          savedAt: Date.now(),
+        })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, []);
+
+  // Continuously checkpoint spoken turns locally so refreshes/crashes never drop the chat
+  useEffect(() => {
+    if (captions.length > 0 && !savedRef.current) {
+      flushBackup();
+    }
+  }, [captions, flushBackup]);
+
+  const popCallHistoryIfNeeded = useCallback(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (pushedCallHistoryRef.current && params.has("call")) {
+      pushedCallHistoryRef.current = false;
+      ignorePopstateRef.current = true;
+      window.history.back();
+    }
+  }, []);
 
   const stopMeter = useCallback(() => {
     if (meterRafRef.current !== null) {
@@ -233,15 +294,16 @@ export default function LiveVoiceOverlay({
     async (turns: LiveTurn[]) => {
       setStatus("saving");
       setErrorMsg("");
+      unsavedTurnsRef.current = turns;
 
       try {
         window.localStorage.setItem(
           UNSAVED_CALL_STORAGE_KEY,
           JSON.stringify({
-            mode,
-            difficulty,
-            language_hint: languageHint,
-            session_id: existingSessionId || null,
+            mode: modeRef.current,
+            difficulty: difficultyRef.current,
+            language_hint: languageHintRef.current,
+            session_id: existingSessionIdRef.current || null,
             turns,
             shouldScore: false,
             savedAt: Date.now(),
@@ -255,10 +317,10 @@ export default function LiveVoiceOverlay({
         const saveRes = await api("/communication/live-save", {
           method: "POST",
           body: JSON.stringify({
-            mode,
-            difficulty,
-            language_hint: languageHint,
-            session_id: existingSessionId || null,
+            mode: modeRef.current,
+            difficulty: difficultyRef.current,
+            language_hint: languageHintRef.current,
+            session_id: existingSessionIdRef.current || null,
             turns,
           }),
         });
@@ -268,12 +330,14 @@ export default function LiveVoiceOverlay({
           );
         }
         const data = await saveRes.json();
+        savedRef.current = true;
         try {
           window.localStorage.removeItem(UNSAVED_CALL_STORAGE_KEY);
         } catch {
           // Ignore storage errors
         }
-        onSaved({
+        popCallHistoryIfNeeded();
+        onSavedRef.current({
           session: data.session,
           messages: Array.isArray(data.messages) ? data.messages : [],
           shouldScore: false,
@@ -287,10 +351,11 @@ export default function LiveVoiceOverlay({
         setStatus("save_error");
       }
     },
-    [difficulty, existingSessionId, languageHint, mode, onSaved]
+    [popCallHistoryIfNeeded]
   );
 
   const connectWebRtc = useCallback(async () => {
+    const runId = bootRunIdRef.current;
     const interactionId = interactionIdRef.current;
     const authToken = authTokenRef.current;
     const stream = mediaStreamRef.current;
@@ -313,7 +378,7 @@ export default function LiveVoiceOverlay({
       { timeout_ms: 30_000 }
     )) as unknown as LiveSessionLike;
 
-    if (endingRef.current || pausedRef.current) {
+    if (runId !== bootRunIdRef.current || endingRef.current || pausedRef.current) {
       try {
         session.detach?.();
       } catch {
@@ -330,17 +395,18 @@ export default function LiveVoiceOverlay({
     setStatus("listening");
 
     let needsReconnect = false;
+    let sawTerminalError = false;
 
     try {
       for await (const rawEvent of session.receive()) {
-        if (endingRef.current || pausedRef.current) break;
+        if (runId !== bootRunIdRef.current || endingRef.current || pausedRef.current) break;
         const ev = rawEvent as Record<string, unknown>;
         const eventType = typeof ev?.event_type === "string" ? ev.event_type : "";
 
         if (eventType === "output.transcript.start") {
           const tid = String(ev.transcript_id || `t-${Date.now()}`);
           const role: "user" | "assistant" = ev.source === "user" ? "user" : "assistant";
-          if (role === "assistant") setStatus("speaking");
+          setStatus(role === "assistant" ? "speaking" : "listening");
           setCaptions((prev) => {
             if (prev.some((c) => c.id === tid)) return prev;
             return [...prev, { id: tid, role, text: "", interim: "", done: false }];
@@ -351,7 +417,7 @@ export default function LiveVoiceOverlay({
           const text = typeof ev.text === "string" ? ev.text : "";
           const isInterim = ev.transcription_type === "interim";
           if (!tid || !text) continue;
-          if (role === "assistant") setStatus("speaking");
+          setStatus(role === "assistant" ? "speaking" : "listening");
           setCaptions((prev) => {
             const exists = prev.some((c) => c.id === tid);
             if (!exists) {
@@ -396,24 +462,49 @@ export default function LiveVoiceOverlay({
           needsReconnect = true;
           break;
         } else if (eventType === "error") {
+          sawTerminalError = true;
           const errObj = ev.error as Record<string, unknown> | undefined;
           const msg =
             typeof errObj?.message === "string"
               ? errObj.message
               : "Live voice connection encountered an error.";
           if (!endingRef.current && !pausedRef.current) {
-            setErrorMsg(msg);
-            setStatus("error");
+            const turns = mergeCaptionTurns(captionsRef.current);
+            if (turns.length > 0) {
+              unsavedTurnsRef.current = turns;
+              endingRef.current = true;
+              stopTracks();
+              setErrorMsg(`${msg} Your conversation is ready to save below.`);
+              setStatus("save_error");
+            } else {
+              setErrorMsg(msg);
+              setStatus("error");
+            }
           }
           break;
         }
       }
     } catch (err) {
-      if (endingRef.current || pausedRef.current) return;
+      if (runId !== bootRunIdRef.current || endingRef.current || pausedRef.current) return;
       throw err;
     }
 
-    if (needsReconnect && !endingRef.current && !pausedRef.current) {
+    // If the receive stream closed quietly without error, reconnect instead of stalling
+    if (
+      !sawTerminalError &&
+      runId === bootRunIdRef.current &&
+      !endingRef.current &&
+      !pausedRef.current
+    ) {
+      needsReconnect = true;
+    }
+
+    if (
+      needsReconnect &&
+      runId === bootRunIdRef.current &&
+      !endingRef.current &&
+      !pausedRef.current
+    ) {
       if (reconnectCountRef.current >= MAX_RECONNECT_ATTEMPTS) {
         const turns = mergeCaptionTurns(captionsRef.current);
         if (turns.length > 0) {
@@ -437,11 +528,11 @@ export default function LiveVoiceOverlay({
       }
       sessionRef.current = null;
       await new Promise((resolve) => window.setTimeout(resolve, delayMs));
-      if (!endingRef.current && !pausedRef.current) {
+      if (runId === bootRunIdRef.current && !endingRef.current && !pausedRef.current) {
         try {
           await connectWebRtc();
         } catch (err) {
-          if (endingRef.current || pausedRef.current) return;
+          if (runId !== bootRunIdRef.current || endingRef.current || pausedRef.current) return;
           const turns = mergeCaptionTurns(captionsRef.current);
           const msg =
             err instanceof Error ? err.message : "Could not reconnect live voice call.";
@@ -460,9 +551,83 @@ export default function LiveVoiceOverlay({
     }
   }, [persistTurns, stopTracks]);
 
+  const hangUp = useCallback(async () => {
+    if (endingRef.current) return;
+    endingRef.current = true;
+    pausedRef.current = false;
+    setStatus("saving");
+
+    const active = sessionRef.current;
+    sessionRef.current = null;
+    if (active) {
+      try {
+        await Promise.race([
+          active.complete?.() ?? Promise.resolve(),
+          new Promise((resolve) => window.setTimeout(resolve, 1500)),
+        ]);
+      } catch {
+        try {
+          active.detach?.();
+        } catch {
+          // Ignore detach error
+        }
+      }
+    }
+    stopTracks();
+
+    const turns = mergeCaptionTurns(captionsRef.current);
+    if (turns.length === 0) {
+      savedRef.current = true;
+      popCallHistoryIfNeeded();
+      onCloseRef.current();
+      return;
+    }
+
+    await persistTurns(turns);
+  }, [persistTurns, popCallHistoryIfNeeded, stopTracks]);
+
   useEffect(() => {
-    if (startedRef.current) return;
-    startedRef.current = true;
+    hangUpRef.current = hangUp;
+  }, [hangUp]);
+
+  // Mount-only lifecycle: immune to parent re-renders & intercepts Back button to save chat
+  useEffect(() => {
+    const runId = bootRunIdRef.current + 1;
+    bootRunIdRef.current = runId;
+    endingRef.current = false;
+    pausedRef.current = false;
+    savedRef.current = false;
+    reconnectCountRef.current = 0;
+
+    // Push a ?call=1 history entry so phone Back auto-saves and returns straight to the chat box
+    const initialParams = new URLSearchParams(window.location.search);
+    if (!initialParams.has("call")) {
+      initialParams.set("call", "1");
+      const qs = initialParams.toString();
+      window.history.pushState(
+        window.history.state,
+        "",
+        `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`
+      );
+      pushedCallHistoryRef.current = true;
+    }
+
+    const onPopState = () => {
+      if (ignorePopstateRef.current) {
+        ignorePopstateRef.current = false;
+        return;
+      }
+      const params = new URLSearchParams(window.location.search);
+      if (!params.has("call")) {
+        pushedCallHistoryRef.current = false;
+        if (!endingRef.current) {
+          void hangUpRef.current?.();
+        }
+      }
+    };
+
+    window.addEventListener("popstate", onPopState);
+    window.addEventListener("pagehide", flushBackup);
 
     const boot = async () => {
       try {
@@ -479,7 +644,7 @@ export default function LiveVoiceOverlay({
             autoGainControl: true,
           },
         });
-        if (endingRef.current) {
+        if (runId !== bootRunIdRef.current || endingRef.current) {
           for (const t of stream.getTracks()) t.stop();
           return;
         }
@@ -489,18 +654,22 @@ export default function LiveVoiceOverlay({
         const tokenRes = await api("/communication/live-token", {
           method: "POST",
           body: JSON.stringify({
-            mode,
-            difficulty,
-            language_hint: languageHint,
-            recent_context: recentContext?.slice(-6) ?? [],
+            mode: modeRef.current,
+            difficulty: difficultyRef.current,
+            language_hint: languageHintRef.current,
+            recent_context: recentContextRef.current?.slice(-6) ?? [],
           }),
         });
+        if (runId !== bootRunIdRef.current || endingRef.current) return;
+
         if (!tokenRes.ok) {
           throw new Error(
             await readDetail(tokenRes, `Could not start Live Call (${tokenRes.status})`)
           );
         }
         const tokenData = await tokenRes.json();
+        if (runId !== bootRunIdRef.current || endingRef.current) return;
+
         interactionIdRef.current = String(tokenData.interaction_id || "");
         authTokenRef.current = String(tokenData.auth_token || "");
         if (!interactionIdRef.current || !authTokenRef.current) {
@@ -509,23 +678,36 @@ export default function LiveVoiceOverlay({
 
         await connectWebRtc();
       } catch (e) {
-        if (endingRef.current) return;
+        if (runId !== bootRunIdRef.current || endingRef.current) return;
         stopTracks();
+        const turns = mergeCaptionTurns(captionsRef.current);
         const raw = e instanceof Error ? e.message : "Could not connect live call.";
-        setErrorMsg(
-          /NotAllowedError|Permission denied/i.test(raw)
-            ? "Microphone permission was blocked. Allow mic access in browser settings and try again."
-            : raw
-        );
-        setStatus("error");
+        const friendly = /NotAllowedError|Permission denied/i.test(raw)
+          ? "Microphone permission was blocked. Allow mic access in browser settings and try again."
+          : raw;
+        if (turns.length > 0) {
+          unsavedTurnsRef.current = turns;
+          endingRef.current = true;
+          setErrorMsg(`${friendly} Your transcript is ready to save below.`);
+          setStatus("save_error");
+        } else {
+          setErrorMsg(friendly);
+          setStatus("error");
+        }
       }
     };
 
     void boot();
 
     return () => {
+      bootRunIdRef.current += 1;
       endingRef.current = true;
       pausedRef.current = false;
+      window.removeEventListener("popstate", onPopState);
+      window.removeEventListener("pagehide", flushBackup);
+      if (!savedRef.current) {
+        flushBackup();
+      }
       const active = sessionRef.current;
       sessionRef.current = null;
       if (active) {
@@ -537,9 +719,10 @@ export default function LiveVoiceOverlay({
       }
       stopTracks();
     };
-  }, [connectWebRtc, difficulty, languageHint, mode, recentContext, startMicMeter, stopTracks]);
+  }, [connectWebRtc, flushBackup, startMicMeter, stopTracks]);
 
   const toggleMute = () => {
+    if (endingRef.current) return;
     const next = !mutedRef.current;
     mutedRef.current = next;
     setMuted(next);
@@ -561,7 +744,6 @@ export default function LiveVoiceOverlay({
       setStatus("paused");
       setMicLevel(0);
 
-      // Keep MediaStream tracks alive for clean WebRTC resume; disable capture while paused
       mediaStreamRef.current?.getAudioTracks().forEach((track) => {
         track.enabled = false;
       });
@@ -585,7 +767,6 @@ export default function LiveVoiceOverlay({
       return;
     }
 
-    // Resume call on the same interaction_id using reusable ephemeral auth_token
     pausedRef.current = false;
     setStatus("reconnecting");
     setErrorMsg("");
@@ -620,43 +801,10 @@ export default function LiveVoiceOverlay({
     }
   }, [connectWebRtc, status, stopTracks]);
 
-  const hangUp = useCallback(async () => {
-    if (endingRef.current) return;
-    endingRef.current = true;
-    pausedRef.current = false;
-    setStatus("saving");
-
-    const active = sessionRef.current;
-    sessionRef.current = null;
-    if (active) {
-      try {
-        await Promise.race([
-          active.complete?.() ?? Promise.resolve(),
-          new Promise((resolve) => window.setTimeout(resolve, 1500)),
-        ]);
-      } catch {
-        try {
-          active.detach?.();
-        } catch {
-          // Ignore detach error
-        }
-      }
-    }
-    stopTracks();
-
-    const turns = mergeCaptionTurns(captionsRef.current);
-    if (turns.length === 0) {
-      onClose();
-      return;
-    }
-
-    unsavedTurnsRef.current = turns;
-    await persistTurns(turns);
-  }, [onClose, persistTurns, stopTracks]);
-
-  useEffect(() => {
-    hangUpRef.current = hangUp;
-  }, [hangUp]);
+  const handleCloseOverlay = () => {
+    popCallHistoryIfNeeded();
+    onCloseRef.current();
+  };
 
   const handleCopyUnsaved = async () => {
     const txt = unsavedTurnsRef.current
@@ -829,7 +977,7 @@ export default function LiveVoiceOverlay({
             </button>
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleCloseOverlay}
               className="rounded-full border border-white/20 px-4 py-2.5 text-xs font-semibold text-purple-200 hover:bg-white/10"
             >
               Close
@@ -838,7 +986,7 @@ export default function LiveVoiceOverlay({
         ) : status === "error" ? (
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleCloseOverlay}
             className="rounded-full bg-white px-6 py-3 text-sm font-semibold text-[#2e1754] shadow-lg transition hover:bg-purple-50"
           >
             Back to Chat
