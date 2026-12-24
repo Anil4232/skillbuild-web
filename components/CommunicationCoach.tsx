@@ -2187,7 +2187,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                           <div className="flex flex-wrap items-center gap-1.5">
                             {hasCrutches && (
                               <span className="rounded-full bg-amber-100 px-2.5 py-0.5 font-semibold text-amber-800">
-                                {fillerCount} verbal crutch{fillerCount === 1 ? "" : "es"}
+                                {fillerCount} filler word{fillerCount === 1 ? "" : "s"}
                                 {fillerWordsLabel ? ` (${fillerWordsLabel})` : ""}
                               </span>
                             )}
