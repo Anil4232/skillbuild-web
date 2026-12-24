@@ -346,7 +346,8 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   const [languageHint, setLanguageHint] = useState<LangHint>("en");
   const [messages, setMessages] = useState<CommMessage[]>([]);
   const [scorecard, setScorecard] = useState<Scorecard | null>(null);
-  const [showTranscript, setShowTranscript] = useState(false);
+  const [scoreModalOpen, setScoreModalOpen] = useState(false);
+  const [lastScoredTurnCount, setLastScoredTurnCount] = useState(0);
 
   // Composer & Voice state
   const [draft, setDraft] = useState("");
@@ -540,6 +541,20 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     setSpeakingMsgId(null);
   }, []);
 
+  const closeScoreModal = useCallback(() => {
+    stopSpeaking();
+    setScoreModalOpen(false);
+  }, [stopSpeaking]);
+
+  useEffect(() => {
+    if (!scoreModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeScoreModal();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [scoreModalOpen, closeScoreModal]);
+
   const speakText = useCallback((text: string, msgId: string) => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
     const cleaned = text.trim();
@@ -613,7 +628,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
 
   const persistSessionPref = useCallback(
     async (patch: { difficulty?: Difficulty; language_hint?: LangHint }) => {
-      if (!activeSession || activeSession.status === "completed") return;
+      if (!activeSession) return;
       try {
         const res = await api(`/communication/sessions/${activeSession.id}`, {
           method: "PATCH",
@@ -888,7 +903,8 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       setActiveMode(mode);
       setActiveSession(null);
       setScorecard(null);
-      setShowTranscript(false);
+      setScoreModalOpen(false);
+      setLastScoredTurnCount(0);
       setBannerOpen(false);
       setDrawerOpen(false);
       setDraft("");
@@ -928,6 +944,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       if (isRecordingRef.current) stopRecording(true);
       stopSpeaking();
       setLiveCallOpen(false);
+      setScoreModalOpen(false);
       setError("");
       activeModeRef.current = null;
       showSuggestionsRef.current = true;
@@ -958,6 +975,8 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     setActiveMode(null);
     setActiveSession(null);
     setScorecard(null);
+    setScoreModalOpen(false);
+    setLastScoredTurnCount(0);
     setMessages([]);
     setBannerOpen(false);
     setDrawerOpen(false);
@@ -1056,8 +1075,16 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
               },
             ]
       );
-      setScorecard(loaded.feedback_json ?? null);
-      setShowTranscript(false);
+      const loadedScorecard: Scorecard | null = loaded.feedback_json ?? null;
+      setScorecard(loadedScorecard);
+      setScoreModalOpen(false);
+      setLastScoredTurnCount(
+        loadedScorecard
+          ? typeof loadedScorecard.stats?.turns === "number"
+            ? loadedScorecard.stats.turns
+            : loadedMsgs.filter((m) => m.role === "user").length
+          : 0
+      );
       setBannerOpen(false);
       setDrawerOpen(false);
       setDraft("");
@@ -1374,6 +1401,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
         }
         return [...withoutTemp, ...added];
       });
+      setLastScoredTurnCount(0);
 
 
       refreshInBackground(false);
@@ -1432,7 +1460,12 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
           const data = await res.json();
           setActiveSession(data.session);
           setScorecard(data.scorecard);
-          setShowTranscript(false);
+          setScoreModalOpen(true);
+          setLastScoredTurnCount(
+            typeof data.scorecard?.stats?.turns === "number"
+              ? data.scorecard.stats.turns
+              : savedMsgs.filter((m) => m.role === "user").length
+          );
           refreshInBackground(false);
         } else {
           setError(
@@ -1452,7 +1485,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
 
   async function handleFinishSession() {
     if (!activeSession) {
-      setError("Send at least one speaking or typing turn before finishing.");
+      setError("Send at least one speaking or typing turn before scoring.");
       return;
     }
     if (isRecordingRef.current) stopRecording(true);
@@ -1471,7 +1504,8 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       const data = await res.json();
       setActiveSession(data.session);
       setScorecard(data.scorecard);
-      setShowTranscript(false);
+      setScoreModalOpen(true);
+      setLastScoredTurnCount(userTurnCount);
       refreshInBackground(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not generate scorecard.");
@@ -1495,8 +1529,9 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   // =====================================================================
   if (activeMode) {
     const modeTitle = MODE_TITLES[activeMode];
-    const isCompleted = activeSession?.status === "completed" && Boolean(scorecard);
-    const showStarters = !isCompleted && userTurnCount === 0 && !editingMsgId && busyKey !== "turn";
+    const hasScorecard = Boolean(scorecard);
+    const hasNewTurnsSinceScore = !scorecard || userTurnCount > lastScoredTurnCount;
+    const showStarters = userTurnCount === 0 && !editingMsgId && busyKey !== "turn";
 
     return (
       <div className="relative flex min-h-[100dvh] w-full flex-1 flex-col bg-white/80 lg:min-h-[calc(100dvh-60px)]">
@@ -1524,6 +1559,22 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
               {modeTitle}
             </button>
 
+            {scorecard && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBannerOpen(false);
+                  setScoreModalOpen(true);
+                }}
+                aria-label="View latest score"
+                title="View latest score"
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-purple-200 bg-purple-50 px-2.5 text-xs font-bold text-[#5b21b6] transition hover:bg-purple-100"
+              >
+                <Award className="h-3.5 w-3.5" />
+                <span>{scorecard.overall_score}/100</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setBannerOpen((v) => !v)}
@@ -1543,8 +1594,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
           {bannerOpen && (
             <div className="border-t border-purple-100 bg-purple-50/85 px-3 py-3.5 sm:px-6">
               <div className="mx-auto max-w-3xl space-y-3.5">
-                {!isCompleted && (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <p className="text-[11px] font-semibold uppercase tracking-wide text-purple-900">
                         Difficulty Level
@@ -1595,31 +1645,53 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                       </div>
                     </div>
                   </div>
-                )}
-
                 <div className="flex flex-wrap items-center gap-2">
 
 
-                  {!isCompleted && (
+                  {hasScorecard && (
                     <button
                       type="button"
-                      onClick={handleFinishSession}
-                      disabled={
-                        busyKey === "finish" ||
-                        busyKey === "turn" ||
-                        !activeSession ||
-                        userTurnCount === 0
-                      }
-                      className="ml-auto inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-emerald-700 disabled:opacity-45"
+                      onClick={() => {
+                        setBannerOpen(false);
+                        setScoreModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-purple-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#5b21b6] transition hover:bg-purple-50"
                     >
-                      {busyKey === "finish" ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Award className="h-3.5 w-3.5" />
-                      )}
-                      {busyKey === "finish" ? "Scoring..." : "Finish & Score"}
+                      <Award className="h-3.5 w-3.5" />
+                      Latest Score ({scorecard?.overall_score}/100)
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={handleFinishSession}
+                    disabled={
+                      busyKey === "finish" ||
+                      busyKey === "turn" ||
+                      !activeSession ||
+                      userTurnCount === 0 ||
+                      !hasNewTurnsSinceScore
+                    }
+                    title={
+                      !hasNewTurnsSinceScore
+                        ? "Send a new message before re-scoring"
+                        : hasScorecard
+                        ? "Re-score full conversation from the start"
+                        : "Score this conversation"
+                    }
+                    className="ml-auto inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-emerald-700 disabled:opacity-45"
+                  >
+                    {busyKey === "finish" ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Award className="h-3.5 w-3.5" />
+                    )}
+                    {busyKey === "finish"
+                      ? "Scoring..."
+                      : hasScorecard
+                      ? "Update Score"
+                      : "Score Chat"}
+                  </button>
                 </div>
               </div>
             </div>
@@ -1704,7 +1776,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                           </p>
                           <div className="mt-1 flex items-center gap-1.5 text-[10px] text-zinc-500">
                             <span>{formatDate(s.created_at)}</span>
-                            {s.status === "completed" && typeof s.overall_score === "number" && (
+                            {typeof s.overall_score === "number" && (
                               <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 font-bold text-emerald-800">
                                 {s.overall_score}/100
                               </span>
@@ -1764,14 +1836,32 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
           </div>
         )}
 
-        {/* SCORECARD VIEW */}
-        {isCompleted && scorecard && (
-          <div className="mx-auto w-full max-w-3xl px-3 py-5 sm:px-6">
-            <div className="rounded-3xl border border-purple-200 bg-white p-5 shadow-sm sm:p-6">
-              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-purple-50 pb-5">
+        {/* CLOSABLE SCORECARD OVERLAY POP-UP */}
+        {scoreModalOpen && scorecard && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 backdrop-blur-[2px] sm:p-6"
+            onClick={closeScoreModal}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Communication Report"
+          >
+            <div
+              className="relative max-h-[88dvh] w-full max-w-3xl overflow-y-auto rounded-3xl border border-purple-200 bg-white p-5 shadow-2xl sm:p-6"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={closeScoreModal}
+                aria-label="Close scorecard"
+                className="absolute right-4 top-4 inline-flex h-8 w-8 items-center justify-center rounded-full border border-purple-100 text-zinc-500 transition hover:bg-purple-50 hover:text-[#5b21b6]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-purple-50 pb-5 pr-8">
                 <div>
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-purple-100 px-3 py-1 text-xs font-semibold text-[#5b21b6]">
-                    <Award className="h-3.5 w-3.5" /> Session Scorecard
+                    <Award className="h-3.5 w-3.5" /> Latest Scorecard
                   </span>
                   <h2 className="mt-2 text-xl font-bold text-[#140d29]">
                     Communication Report
@@ -1893,21 +1983,28 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                 </div>
               )}
 
+              {scorecard.next_drill && (
+                <p className="mt-5 rounded-2xl border border-purple-100 bg-purple-50/50 px-4 py-3 text-xs text-purple-950">
+                  <span className="font-bold text-[#5b21b6]">Next Drill: </span>
+                  {scorecard.next_drill}
+                </p>
+              )}
+
               <div className="mt-6 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
-                  onClick={() => openModeDirectly(activeMode)}
+                  onClick={closeScoreModal}
                   className="inline-flex items-center gap-2 rounded-xl bg-[#5b21b6] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#4c1d95]"
                 >
-                  <Plus className="h-4 w-4" />
-                  New Practice
+                  Continue Chat
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowTranscript((v) => !v)}
-                  className="rounded-xl border border-purple-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#5b21b6] hover:bg-purple-50"
+                  onClick={() => openModeDirectly(activeMode)}
+                  className="inline-flex items-center gap-2 rounded-xl border border-purple-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#5b21b6] transition hover:bg-purple-50"
                 >
-                  {showTranscript ? "Hide Transcript" : "Review Transcript"}
+                  <Plus className="h-4 w-4" />
+                  New Practice
                 </button>
               </div>
             </div>
@@ -1915,7 +2012,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
         )}
 
         {/* FULL-SCREEN CONVERSATION STREAM */}
-        {(!isCompleted || showTranscript) && (
           <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-3 pb-48 pt-4 sm:px-6 lg:pb-8">
             <div className="flex-1 space-y-5">
               {messages.map((msg) => {
@@ -1983,7 +2079,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                 const isEditing = editingMsgId === msg.id;
                 const isSelected = selectedMsgId === msg.id;
                 const canEdit = Boolean(
-                  activeSession && !isCompleted && !msg.pending && busyKey !== "turn"
+                  activeSession && !msg.pending && busyKey !== "turn"
                 );
                 const hasStructureHint = Boolean(fb?.structure_hint && fb.structure_hint.trim());
 
@@ -2162,7 +2258,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
               <div ref={chatEndRef} />
             </div>
           </div>
-        )}
 
         {/* LIVE VOICE CALL OVERLAY (Hands-free WebRTC) */}
         {liveCallOpen && (
@@ -2182,8 +2277,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
         )}
 
         {/* FULL-WIDTH STACKED AUTO-EXPANDING COMPOSER */}
-        {!isCompleted && (
-          <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-purple-200/80 bg-white/95 px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur lg:sticky lg:z-20 lg:px-6 lg:py-3">
+        <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-purple-200/80 bg-white/95 px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur lg:sticky lg:z-20 lg:px-6 lg:py-3">
             <div className="mx-auto max-w-3xl">
               {showStarters && (
                 <div className="mb-2 flex flex-wrap gap-1.5">
@@ -2312,7 +2406,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
               </div>
             </div>
           </div>
-        )}
       </div>
     );
   }
@@ -2419,7 +2512,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                 <h2 className="text-sm font-bold text-amber-800">What Needs Improvement</h2>
                 {suggestions.improvements.length === 0 ? (
                   <p className="mt-2 text-xs text-zinc-500">
-                    Finish a session from the top dropdown to generate detailed improvement points.
+                    Score a session from the top dropdown to generate detailed improvement points.
                   </p>
                 ) : (
                   <ul className="mt-2.5 list-disc space-y-2 pl-4 text-sm text-zinc-700">
