@@ -85,8 +85,7 @@ type Scorecard = {
   stats?: {
     turns: number;
     total_words: number;
-    avg_wpm: number | null;
-    total_fillers: number;
+      total_fillers: number;
   };
 };
 
@@ -2469,7 +2468,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
               No communication insights yet
             </h2>
             <p className="mx-auto mt-1 max-w-md text-xs text-zinc-600">
-              Start a quick practice in AI Conversation, Group Discussion, Viva &amp; Pitch, or Grammar Polisher. Your mistakes, verbal crutches, and personalized improvement tips will appear here automatically.
+              Start a quick practice in AI Conversation, Group Discussion, Viva &amp; Pitch, or Grammar Polisher. Your mistakes, filler words, and personalized improvement tips will appear here automatically.
             </p>
           </div>
         ) : (
@@ -2549,7 +2548,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                 {suggestions.top_crutches.length > 0 && (
                   <div className="mt-4 border-t border-amber-100 pt-3">
                     <p className="text-xs font-semibold text-amber-900">
-                      Repeated Verbal Crutches Detected:
+                      Repeated Filler Words:
                     </p>
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
                       {suggestions.top_crutches.map((c) => (
@@ -2577,11 +2576,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                       <li key={idx}>{st}</li>
                     ))}
                   </ul>
-                )}
-                {suggestions.avg_wpm && (
-                  <p className="mt-4 rounded-xl bg-purple-50 px-3 py-2 text-xs font-semibold text-[#5b21b6]">
-                    Average Speaking Pace: {suggestions.avg_wpm} WPM (ideal conversational pace is 120&ndash;150 WPM)
-                  </p>
                 )}
               </section>
             </div>
