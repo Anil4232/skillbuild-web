@@ -47,7 +47,6 @@ interface LiveVoiceOverlayProps {
   modeTitle: string;
   difficulty: "beginner" | "intermediate" | "advanced";
   languageHint: string;
-  extraThinkingTime?: boolean;
   existingSessionId?: string | null;
   recentContext?: LiveTurn[];
   onClose: () => void;
@@ -107,7 +106,6 @@ export default function LiveVoiceOverlay({
   modeTitle,
   difficulty,
   languageHint,
-  extraThinkingTime = false,
   existingSessionId,
   recentContext,
   onClose,
@@ -460,7 +458,6 @@ export default function LiveVoiceOverlay({
             mode,
             difficulty,
             language_hint: languageHint,
-            extra_thinking_time: extraThinkingTime,
             recent_context: recentContext?.slice(-6) ?? [],
           }),
         });
@@ -505,7 +502,7 @@ export default function LiveVoiceOverlay({
       }
       stopTracks();
     };
-  }, [connectWebRtc, difficulty, extraThinkingTime, languageHint, mode, recentContext, startMicMeter, stopTracks]);
+  }, [connectWebRtc, difficulty, languageHint, mode, recentContext, startMicMeter, stopTracks]);
 
   const toggleMute = () => {
     const next = !mutedRef.current;
@@ -582,8 +579,6 @@ export default function LiveVoiceOverlay({
       ? "Coach speaking (interrupt anytime)"
       : muted
       ? "Microphone muted"
-      : extraThinkingTime
-      ? "Listening calmly ? take your time"
       : "Listening ? just start talking";
 
   return (
@@ -594,7 +589,6 @@ export default function LiveVoiceOverlay({
       <div className="text-center">
         <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-purple-100">
           Live Voice &middot; {modeTitle}
-          {extraThinkingTime ? " \u00b7 Calm" : ""}
         </span>
         <p className="mt-2 font-mono text-sm text-purple-200/80">
           {status === "connecting" || status === "error" ? "\u2014:\u2014" : formatDuration(elapsedSec)}

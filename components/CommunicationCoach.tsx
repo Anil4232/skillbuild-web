@@ -7,7 +7,6 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
-  Clock,
   Copy,
   Loader2,
   Menu,
@@ -345,7 +344,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   const [bannerOpen, setBannerOpen] = useState(false);
   const [difficulty, setDifficulty] = useState<Difficulty>("intermediate");
   const [languageHint, setLanguageHint] = useState<LangHint>("en");
-  const [extraThinkingTime, setExtraThinkingTime] = useState<boolean>(false);
   const [messages, setMessages] = useState<CommMessage[]>([]);
   const [scorecard, setScorecard] = useState<Scorecard | null>(null);
   const [showTranscript, setShowTranscript] = useState(false);
@@ -388,7 +386,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const speakTimerRef = useRef<number | null>(null);
-  const extraThinkingRef = useRef<boolean>(false);
   const pushedFromLobbyRef = useRef<boolean>(false);
   const commBasePathRef = useRef<string>("/communication");
   const activeModeRef = useRef<CommMode | null>(null);
@@ -442,10 +439,10 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       // Ignore storage errors
     }
 
-    const savedThinking = window.localStorage.getItem("sb_comm_thinking_time");
-    if (savedThinking === "true") {
-      setExtraThinkingTime(true);
-      extraThinkingRef.current = true;
+    try {
+      window.localStorage.removeItem("sb_comm_thinking_time");
+    } catch {
+      // Ignore storage errors
     }
 
     try {
@@ -503,9 +500,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
 
 
 
-  useEffect(() => {
-    extraThinkingRef.current = extraThinkingTime;
-  }, [extraThinkingTime]);
 
   const resizeComposer = useCallback(() => {
     const el = composerInputRef.current;
@@ -616,18 +610,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
 
 
 
-  const toggleExtraThinkingTime = useCallback(() => {
-    const next = !extraThinkingRef.current;
-    extraThinkingRef.current = next;
-    setExtraThinkingTime(next);
-    if (typeof window !== "undefined") {
-      try {
-        window.localStorage.setItem("sb_comm_thinking_time", next ? "true" : "false");
-      } catch {
-        // Ignore storage errors
-      }
-    }
-  }, []);
 
   const persistSessionPref = useCallback(
     async (patch: { difficulty?: Difficulty; language_hint?: LangHint }) => {
@@ -787,11 +769,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
         if (runId !== recRunIdRef.current) return;
         if (event.error === "aborted") return;
 
-        // With Extra Thinking Time on mobile, ignore single no-speech timeouts gently once
-        if (event.error === "no-speech" && isMobile && extraThinkingRef.current && heardSpeechRef.current) {
-          return;
-        }
-
         manualStopRef.current = true;
         if (event.error === "not-allowed" || event.error === "service-not-allowed") {
           setError("Microphone access was blocked. Allow mic permission or type your response.");
@@ -834,14 +811,13 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
         setInterimText("");
 
         if (shouldContinue) {
-          const pauseMs = extraThinkingRef.current ? 320 : 180;
           recRestartTimerRef.current = window.setTimeout(() => {
             recRestartTimerRef.current = null;
             if (!manualStopRef.current && isRecordingRef.current) {
               recordStartRef.current = Date.now();
               startRecognitionRef.current?.();
             }
-          }, pauseMs);
+          }, 180);
           return;
         }
 
@@ -1623,20 +1599,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
 
                 <div className="flex flex-wrap items-center gap-2">
 
-                  {!isCompleted && (
-                    <button
-                      type="button"
-                      onClick={toggleExtraThinkingTime}
-                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                        extraThinkingTime
-                          ? "border-[#5b21b6] bg-purple-100 text-[#5b21b6]"
-                          : "border-purple-200 bg-white text-zinc-700 hover:bg-purple-50"
-                      }`}
-                    >
-                      <Clock className="h-3.5 w-3.5" />
-                      Extra Thinking Time {extraThinkingTime ? "On" : "Off"}
-                    </button>
-                  )}
 
                   {!isCompleted && (
                     <button
@@ -2209,7 +2171,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
             modeTitle={modeTitle}
             difficulty={difficulty}
             languageHint={languageHint}
-            extraThinkingTime={extraThinkingTime}
             existingSessionId={activeSession?.id ?? null}
             recentContext={messages
               .filter((m) => !m.pending && m.model !== "opener")
