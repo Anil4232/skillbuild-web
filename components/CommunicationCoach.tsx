@@ -2095,6 +2095,17 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                   activeSession && !msg.pending && busyKey !== "turn"
                 );
                 const hasStructureHint = Boolean(fb?.structure_hint && fb.structure_hint.trim());
+                const fillerCount = msg.filler_count ?? 0;
+                const hasCrutches = fillerCount > 0;
+                const hasAnyBadge = hasCrutches || Boolean(fb?.is_clean);
+                const hasFeedbackContent = Boolean(
+                  hasAnyBadge ||
+                  (fb?.better_version && !fb.is_clean) ||
+                  fb?.key_fix ||
+                  hasStructureHint ||
+                  fb?.vocab_upgrade ||
+                  fb?.helper_hint
+                );
 
                 return (
                   <div key={msg.id} className="flex flex-col items-end space-y-2">
@@ -2170,40 +2181,27 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                       </div>
                     )}
 
-                    {/* FULL-WIDTH FEEDBACK CARD (includes adaptive single-point Structure hint ONLY when needed) */}
-                    {!msg.pending && (
-                      <div className="w-full rounded-2xl border border-purple-100 bg-purple-50/45 p-3.5 text-xs">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded-full bg-white px-2.5 py-0.5 font-semibold text-zinc-600 ring-1 ring-purple-100">
-                            {msg.word_count ?? 0} words
-                          </span>
-                          {msg.wpm && (
-                            <span className="rounded-full bg-white px-2.5 py-0.5 font-semibold text-[#5b21b6] ring-1 ring-purple-100">
-                              {msg.wpm} WPM
-                            </span>
-                          )}
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 font-semibold ${
-                              (msg.filler_count ?? 0) > 0
-                                ? "bg-amber-100 text-amber-800"
-                                : "bg-emerald-100 text-emerald-800"
-                            }`}
-                          >
-                            {(msg.filler_count ?? 0) > 0
-                              ? `${msg.filler_count} crutch${msg.filler_count === 1 ? "" : "es"}${
-                                  fillerWordsLabel ? ` (${fillerWordsLabel})` : ""
-                                }`
-                              : "0 verbal crutches"}
-                          </span>
-                          {fb?.is_clean && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 font-semibold text-emerald-800">
-                              <CheckCircle2 className="h-3 w-3" /> Natural phrasing
-                            </span>
-                          )}
-                        </div>
+                    {/* FULL-WIDTH FEEDBACK CARD (actionable items only; hides empty cards) */}
+                    {!msg.pending && hasFeedbackContent && (
+                      <div className="w-full space-y-1.5 rounded-2xl border border-purple-100 bg-purple-50/45 p-3.5 text-xs">
+                        {hasAnyBadge && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {hasCrutches && (
+                              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 font-semibold text-amber-800">
+                                {fillerCount} verbal crutch{fillerCount === 1 ? "" : "es"}
+                                {fillerWordsLabel ? ` (${fillerWordsLabel})` : ""}
+                              </span>
+                            )}
+                            {fb?.is_clean && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 font-semibold text-emerald-800">
+                                <CheckCircle2 className="h-3 w-3" /> Natural phrasing
+                              </span>
+                            )}
+                          </div>
+                        )}
 
                         {fb?.better_version && !fb.is_clean && (
-                          <div className="mt-2 flex items-start justify-between gap-2 rounded-xl bg-white/90 p-2.5">
+                          <div className="flex items-start justify-between gap-2 rounded-xl bg-white/90 p-2.5">
                             <p className="text-zinc-800">
                               <span className="font-bold text-[#5b21b6]">Better: </span>
                               {fb.better_version}
@@ -2232,25 +2230,25 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                           </div>
                         )}
                         {fb?.key_fix && (
-                          <p className="mt-1.5 text-zinc-600">
+                          <p className="text-zinc-600">
                             <span className="font-semibold text-zinc-800">Tip: </span>
                             {fb.key_fix}
                           </p>
                         )}
                         {hasStructureHint && (
-                          <p className="mt-1.5 rounded-lg bg-white/90 px-2.5 py-1.5 text-purple-950 ring-1 ring-purple-100">
+                          <p className="rounded-lg bg-white/90 px-2.5 py-1.5 text-purple-950 ring-1 ring-purple-100">
                             <span className="font-semibold text-[#5b21b6]">Structure: </span>
                             {fb?.structure_hint}
                           </p>
                         )}
                         {fb?.vocab_upgrade && (
-                          <p className="mt-1 text-purple-900">
+                          <p className="text-purple-900">
                             <span className="font-semibold">Vocab upgrade: </span>
                             {fb.vocab_upgrade}
                           </p>
                         )}
                         {fb?.helper_hint && (
-                          <p className="mt-1.5 rounded-lg bg-white/90 px-2.5 py-1.5 text-purple-950">
+                          <p className="rounded-lg bg-white/90 px-2.5 py-1.5 text-purple-950">
                             <span className="font-semibold text-[#5b21b6]">Helper note: </span>
                             {fb.helper_hint}
                           </p>
