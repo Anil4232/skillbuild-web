@@ -279,7 +279,7 @@ export default function AppShell({
       {/* Main Column */}
       <div className="relative z-10 flex min-w-0 flex-1 flex-col">
         {/* Global Top Bar (Both Phone & Laptop) */}
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-purple-100/80 bg-white/85 px-4 py-3 backdrop-blur-md sm:px-8">
+        <header className={`sticky top-0 z-30 items-center justify-between border-b border-purple-100/80 bg-white/85 px-4 py-3 backdrop-blur-md sm:px-8 ${fullBleed ? "hidden lg:flex" : "flex"}`}>
           <div className="lg:hidden">
             <BrandLogo />
           </div>

@@ -7,15 +7,15 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  Clock,
   Copy,
-  Lightbulb,
   Loader2,
   Menu,
   MessageSquare,
   Mic,
   MicOff,
-  PhoneCall,
   Pencil,
+  PhoneCall,
   Play,
   Plus,
   Send,
@@ -28,7 +28,10 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import LiveVoiceOverlay from "@/components/LiveVoiceOverlay";
+import LiveVoiceOverlay, {
+  LiveTurn,
+  UNSAVED_CALL_STORAGE_KEY,
+} from "@/components/LiveVoiceOverlay";
 import { api } from "@/lib/api";
 
 type CommMode = "conversation" | "gd" | "viva" | "polisher";
@@ -44,6 +47,7 @@ type TurnFeedback = {
   is_clean?: boolean;
   better_version?: string;
   key_fix?: string;
+  structure_hint?: string;
   vocab_upgrade?: string;
   helper_hint?: string;
   fillers_found?: FillerHit[];
@@ -130,6 +134,15 @@ type SuggestionsData = {
   }[];
 };
 
+type UnsavedCallBackup = {
+  mode: CommMode;
+  difficulty: Difficulty;
+  language_hint: string;
+  session_id: string | null;
+  turns: LiveTurn[];
+  shouldScore?: boolean;
+};
+
 interface SpeechRecognitionResultItem {
   transcript: string;
 }
@@ -161,6 +174,7 @@ interface SpeechRecognitionLike {
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
+  abort?: () => void;
 }
 
 type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
@@ -212,40 +226,15 @@ const MODE_OPENERS: Record<CommMode, string> = {
     "Grammar & Sentence Polisher is ready. Speak or type any sentence you want to sound clearer and more natural, and I will polish it with a short tip.",
 };
 
-const STRUCTURE_HINTS: Record<CommMode, { title: string; steps: string[] }> = {
-  conversation: {
-    title: "3-Step Natural Reply",
-    steps: [
-      "Direct answer: respond clearly to the other person first.",
-      "One detail: add a brief example, reason, or experience.",
-      "Pass it back: end with a short question to keep the dialogue flowing.",
-    ],
-  },
-  gd: {
-    title: "PREP Framework for Group Discussions",
-    steps: [
-      "Point: state your stance clearly (e.g., 'I partially agree because...').",
-      "Reason: give one logical reason behind your view.",
-      "Example: cite a real industry, college, or tech example.",
-      "Point wrap-up: tie it back in one short closing line.",
-    ],
-  },
-  viva: {
-    title: "Clear Viva & Project Pitch Structure",
-    steps: [
-      "Headline: define the concept or project goal in 1 crisp sentence.",
-      "Core mechanics / Your role: explain the 2 most important technical steps.",
-      "Outcome or trade-off: mention one limitation, challenge, or measurable result.",
-    ],
-  },
-  polisher: {
-    title: "How to Get the Best Rewrite",
-    steps: [
-      "Speak or type your rough thought naturally without worrying about grammar.",
-      "Include context if helpful (e.g., 'In an email to my professor: ...').",
-      "Tap Shadow on the Better phrasing tip and repeat it aloud once.",
-    ],
-  },
+const STARTER_CHIPS: Record<CommMode, string[]> = {
+  conversation: ["Give me a topic", "Talk about my project", "Practice an HR intro"],
+  gd: ["Give me a GD topic", "Will AI replace coding jobs?", "Remote vs office work"],
+  viva: ["Ask me a Python question", "Quiz me on DSA", "I'll pitch my project"],
+  polisher: [
+    "Polish an email to my professor",
+    "Improve my self-intro",
+    "Make this sound professional",
+  ],
 };
 
 const LANG_OPTIONS: { code: LangHint; label: string }[] = [
@@ -268,10 +257,10 @@ function normalizeDifficulty(val?: string | null): Difficulty {
 }
 
 function ModeIcon({ mode, className = "h-5 w-5" }: { mode: CommMode; className?: string }) {
-  if (mode === "gd") return <Users className={className}/>;
-  if (mode === "viva") return <Mic className={className}/>;
-  if (mode === "polisher") return <Wand2 className={className}/>;
-  return <MessageSquare className={className}/>;
+  if (mode === "gd") return <Users className={className} />;
+  if (mode === "viva") return <Mic className={className} />;
+  if (mode === "polisher") return <Wand2 className={className} />;
+  return <MessageSquare className={className} />;
 }
 
 function formatDate(iso?: string | null): string {
@@ -284,6 +273,46 @@ function formatDate(iso?: string | null): string {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function extractTranscriptParts(
+  results: SpeechRecognitionEventLike["results"]
+): { finalText: string; interimText: string } {
+  const finalParts: string[] = [];
+  const interimParts: string[] = [];
+
+  for (let i = 0; i < results.length; i += 1) {
+    const res = results[i];
+    const raw = (res[0]?.transcript ?? "").replace(/\s+/g, " ").trim();
+    if (!raw) continue;
+
+    if (res.isFinal) {
+      const prev = finalParts[finalParts.length - 1];
+      if (!prev) {
+        finalParts.push(raw);
+      } else if (raw.toLowerCase() === prev.toLowerCase()) {
+        continue;
+      } else if (raw.toLowerCase().startsWith(prev.toLowerCase())) {
+        finalParts[finalParts.length - 1] = raw;
+      } else {
+        finalParts.push(raw);
+      }
+    } else {
+      interimParts.push(raw);
+    }
+  }
+
+  return {
+    finalText: finalParts.join(" ").trim(),
+    interimText: interimParts.join(" ").trim(),
+  };
+}
+
+function mergeSpokenText(base: string, ...chunks: string[]): string {
+  return [base, ...chunks]
+    .map((c) => c.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .join(" ");
 }
 
 async function readErrorMessage(res: Response, fallback: string): Promise<string> {
@@ -304,7 +333,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   const [suggestions, setSuggestions] = useState<SuggestionsData | null>(null);
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
 
-  // Navigation: Lobby (activeMode=null & showSuggestions=false) | Suggestions | Full-Screen Practice Console (activeMode!=null)
+  // Navigation: Lobby | Suggestions | Full-Screen Practice Console
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [activeMode, setActiveMode] = useState<CommMode | null>(null);
   const [activeSession, setActiveSession] = useState<CommSession | null>(null);
@@ -314,10 +343,10 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   const [bannerOpen, setBannerOpen] = useState(false);
   const [difficulty, setDifficulty] = useState<Difficulty>("intermediate");
   const [languageHint, setLanguageHint] = useState<LangHint>("en");
+  const [extraThinkingTime, setExtraThinkingTime] = useState<boolean>(false);
   const [messages, setMessages] = useState<CommMessage[]>([]);
   const [scorecard, setScorecard] = useState<Scorecard | null>(null);
   const [showTranscript, setShowTranscript] = useState(false);
-  const [showHintCard, setShowHintCard] = useState(false);
 
   // Composer & Voice state
   const [draft, setDraft] = useState("");
@@ -334,13 +363,24 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
 
+  // Live Call & recovery state
+  const [liveCallOpen, setLiveCallOpen] = useState(false);
+  const [unsavedCall, setUnsavedCall] = useState<UnsavedCallBackup | null>(null);
+
   // Busy & errors
   const [busyKey, setBusyKey] = useState("");
   const [error, setError] = useState("");
-  const [liveCallOpen, setLiveCallOpen] = useState(false);
 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const baseDraftRef = useRef<string>("");
+  const latestFinalRef = useRef<string>("");
+  const latestInterimRef = useRef<string>("");
+  const manualStopRef = useRef<boolean>(false);
+  const heardSpeechRef = useRef<boolean>(false);
+  const isRecordingRef = useRef<boolean>(false);
+  const recRunIdRef = useRef<number>(0);
+  const recRestartTimerRef = useRef<number | null>(null);
+  const startRecognitionRef = useRef<(() => void) | null>(null);
   const recordStartRef = useRef<number | null>(null);
   const recordedDurationRef = useRef<number | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -348,8 +388,11 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const speakTimerRef = useRef<number | null>(null);
+  const autoSpeakRef = useRef<boolean>(true);
+  const speechRateRef = useRef<number>(1.0);
+  const extraThinkingRef = useRef<boolean>(false);
 
-  // Enable edge-to-edge full-screen AppShell whenever inside the practice console
+  // Enable fullBleed AppShell whenever inside the practice console
   useEffect(() => {
     onSessionActiveChange?.(Boolean(activeMode));
     return () => {
@@ -357,7 +400,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     };
   }, [activeMode, onSessionActiveChange]);
 
-  // Detect browser voice capabilities and default AppShell language
+  // Detect browser voice capabilities, restore preferences & check unsaved call backup
   useEffect(() => {
     if (typeof window === "undefined") return;
     const win = window as unknown as {
@@ -365,100 +408,127 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       webkitSpeechRecognition?: SpeechRecognitionCtor;
     };
     setSpeechSupported(Boolean(win.SpeechRecognition || win.webkitSpeechRecognition));
-    setTtsSupported("speechSynthesis" in window);
+    const hasSynth = "speechSynthesis" in window;
+    setTtsSupported(hasSynth);
 
     const savedLang = window.localStorage.getItem("sb_lang");
-    if (
-      savedLang === "en" ||
-      savedLang === "te" ||
-      savedLang === "hi" ||
-      savedLang === "en-te"
-    ) {
+    if (savedLang === "en" || savedLang === "te" || savedLang === "hi" || savedLang === "en-te") {
       setLanguageHint(savedLang);
     }
 
-    return () => {
+    const savedAutoSpeak = window.localStorage.getItem("sb_comm_autospeak");
+    if (savedAutoSpeak === "false") {
+      setAutoSpeak(false);
+      autoSpeakRef.current = false;
+    } else if (savedAutoSpeak === "true") {
+      setAutoSpeak(true);
+      autoSpeakRef.current = true;
+    }
+
+    const savedRate = window.localStorage.getItem("sb_comm_rate");
+    if (savedRate === "0.85" || savedRate === "1") {
+      const nextRate = savedRate === "0.85" ? 0.85 : 1.0;
+      setSpeechRate(nextRate);
+      speechRateRef.current = nextRate;
+    }
+
+    const savedThinking = window.localStorage.getItem("sb_comm_thinking_time");
+    if (savedThinking === "true") {
+      setExtraThinkingTime(true);
+      extraThinkingRef.current = true;
+    }
+
+    try {
+      const rawBackup = window.localStorage.getItem(UNSAVED_CALL_STORAGE_KEY);
+      if (rawBackup) {
+        const parsed = JSON.parse(rawBackup) as UnsavedCallBackup;
+        if (parsed && Array.isArray(parsed.turns) && parsed.turns.length > 0) {
+          setUnsavedCall(parsed);
+        }
+      }
+    } catch {
+      // Ignore malformed local backup
+    }
+
+    const warmVoices = () => {
       try {
-        recognitionRef.current?.stop();
+        window.speechSynthesis.getVoices();
+      } catch {
+        // Ignore voice-loading errors
+      }
+    };
+    if (hasSynth) {
+      warmVoices();
+      if ("addEventListener" in window.speechSynthesis) {
+        window.speechSynthesis.addEventListener("voiceschanged", warmVoices);
+      }
+    }
+
+    return () => {
+      manualStopRef.current = true;
+      isRecordingRef.current = false;
+      recRunIdRef.current += 1;
+      if (recRestartTimerRef.current !== null) {
+        window.clearTimeout(recRestartTimerRef.current);
+        recRestartTimerRef.current = null;
+      }
+      if (speakTimerRef.current !== null) {
+        window.clearTimeout(speakTimerRef.current);
+        speakTimerRef.current = null;
+      }
+      try {
+        if (recognitionRef.current?.abort) recognitionRef.current.abort();
+        else recognitionRef.current?.stop();
       } catch {
         // Ignore stop errors on unmount
       }
-      if ("speechSynthesis" in window) {
+      if (hasSynth) {
+        if ("removeEventListener" in window.speechSynthesis) {
+          window.speechSynthesis.removeEventListener("voiceschanged", warmVoices);
+        }
         window.speechSynthesis.cancel();
       }
     };
   }, []);
 
-  const unlockSpeech = useCallback(() => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    try {
-      window.speechSynthesis.getVoices();
-      window.speechSynthesis.resume();
-      const prime = new SpeechSynthesisUtterance(" ");
-      prime.volume = 0;
-      prime.rate = 2;
-      window.speechSynthesis.speak(prime);
-    } catch {
-      // Ignore unlock failures on restricted browsers
+  useEffect(() => {
+    autoSpeakRef.current = autoSpeak;
+  }, [autoSpeak]);
+
+  useEffect(() => {
+    speechRateRef.current = speechRate;
+  }, [speechRate]);
+
+  useEffect(() => {
+    extraThinkingRef.current = extraThinkingTime;
+  }, [extraThinkingTime]);
+
+  const resizeComposer = useCallback(() => {
+    const el = composerInputRef.current;
+    if (!el) return;
+    if (
+      typeof CSS !== "undefined" &&
+      typeof CSS.supports === "function" &&
+      CSS.supports("field-sizing", "content")
+    ) {
+      el.style.height = "";
+      el.style.overflowY = "auto";
+      return;
     }
+    el.style.height = "0px";
+    const maxHeight = 144;
+    const nextHeight = Math.min(el.scrollHeight, maxHeight);
+    el.style.height = `${Math.max(nextHeight, 38)}px`;
+    el.style.overflowY = el.scrollHeight > maxHeight ? "auto" : "hidden";
   }, []);
 
-  const speakText = useCallback(
-    (text: string, msgId: string) => {
-      if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-      const cleaned = text.trim();
-      if (!cleaned) return;
+  useEffect(() => {
+    resizeComposer();
+  }, [draft, activeMode, editingMsgId, resizeComposer]);
 
-      if (speakTimerRef.current !== null) {
-        window.clearTimeout(speakTimerRef.current);
-        speakTimerRef.current = null;
-      }
-
-      const synth = window.speechSynthesis;
-      const wasBusy = synth.speaking || synth.pending;
-      if (wasBusy) {
-        synth.cancel();
-      }
-
-      const startUtterance = () => {
-        try {
-          const utter = new SpeechSynthesisUtterance(cleaned);
-          utter.lang = "en-US";
-          utter.rate = speechRate;
-          const voices = synth.getVoices();
-          const preferred =
-            voices.find((v) => /en-IN/i.test(v.lang)) ||
-            voices.find((v) => /en-US/i.test(v.lang)) ||
-            voices.find((v) => /^en/i.test(v.lang));
-          if (preferred) {
-            utter.voice = preferred;
-            utter.lang = preferred.lang;
-          }
-          utter.onend = () => {
-            utteranceRef.current = null;
-            setSpeakingMsgId(null);
-          };
-          utter.onerror = () => {
-            utteranceRef.current = null;
-            setSpeakingMsgId(null);
-          };
-          utteranceRef.current = utter;
-          setSpeakingMsgId(msgId);
-          synth.resume();
-          synth.speak(utter);
-        } catch {
-          setSpeakingMsgId(null);
-        }
-      };
-
-      if (wasBusy) {
-        speakTimerRef.current = window.setTimeout(startUtterance, 80);
-      } else {
-        startUtterance();
-      }
-    },
-    [speechRate]
-  );
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, busyKey]);
 
   const stopSpeaking = useCallback(() => {
     if (speakTimerRef.current !== null) {
@@ -471,6 +541,152 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     utteranceRef.current = null;
     setSpeakingMsgId(null);
   }, []);
+
+  const speakText = useCallback((text: string, msgId: string, isAuto = false) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    if (isAuto && !autoSpeakRef.current) return;
+    const cleaned = text.trim();
+    if (!cleaned) return;
+
+    if (speakTimerRef.current !== null) {
+      window.clearTimeout(speakTimerRef.current);
+      speakTimerRef.current = null;
+    }
+
+    const synth = window.speechSynthesis;
+    const isAndroid = /Android/i.test(navigator.userAgent);
+    const wasBusy = synth.speaking || synth.pending;
+    if (wasBusy) {
+      synth.cancel();
+    }
+
+    const startUtterance = () => {
+      if (isAuto && !autoSpeakRef.current) {
+        setSpeakingMsgId(null);
+        return;
+      }
+      try {
+        const utter = new SpeechSynthesisUtterance(cleaned);
+        utter.lang = "en-IN";
+        utter.rate = Math.min(2, Math.max(0.5, speechRateRef.current || 1.0));
+
+        const voices = synth.getVoices();
+        const preferred =
+          voices.find((v) => /^en[-_]IN/i.test(v.lang)) ||
+          voices.find((v) => /^en[-_]US/i.test(v.lang)) ||
+          voices.find((v) => /^en([-_]|$)/i.test(v.lang));
+        if (preferred) {
+          utter.voice = preferred;
+          utter.lang = preferred.lang.replace("_", "-");
+        }
+
+        utter.onend = () => {
+          if (utteranceRef.current === utter) {
+            utteranceRef.current = null;
+            setSpeakingMsgId(null);
+          }
+        };
+        utter.onerror = () => {
+          if (utteranceRef.current === utter) {
+            utteranceRef.current = null;
+            setSpeakingMsgId(null);
+          }
+        };
+
+        utteranceRef.current = utter;
+        setSpeakingMsgId(msgId);
+
+        if (!isAndroid && synth.paused) {
+          synth.resume();
+        }
+        synth.speak(utter);
+      } catch {
+        utteranceRef.current = null;
+        setSpeakingMsgId(null);
+      }
+    };
+
+    speakTimerRef.current = window.setTimeout(
+      () => {
+        speakTimerRef.current = null;
+        startUtterance();
+      },
+      wasBusy ? 110 : 40
+    );
+  }, []);
+
+  const toggleAutoSpeak = useCallback(() => {
+    const next = !autoSpeakRef.current;
+    autoSpeakRef.current = next;
+    setAutoSpeak(next);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem("sb_comm_autospeak", next ? "true" : "false");
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    if (!next) {
+      stopSpeaking();
+    } else if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        const synth = window.speechSynthesis;
+        synth.getVoices();
+        if (!synth.speaking && !synth.pending) {
+          const prime = new SpeechSynthesisUtterance("");
+          prime.volume = 0;
+          synth.speak(prime);
+        }
+      } catch {
+        // Ignore unlock errors
+      }
+    }
+  }, [stopSpeaking]);
+
+  const toggleSpeechRate = useCallback(() => {
+    const next = speechRateRef.current === 1.0 ? 0.85 : 1.0;
+    speechRateRef.current = next;
+    setSpeechRate(next);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem("sb_comm_rate", String(next));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, []);
+
+  const toggleExtraThinkingTime = useCallback(() => {
+    const next = !extraThinkingRef.current;
+    extraThinkingRef.current = next;
+    setExtraThinkingTime(next);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem("sb_comm_thinking_time", next ? "true" : "false");
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, []);
+
+  const persistSessionPref = useCallback(
+    async (patch: { difficulty?: Difficulty; language_hint?: LangHint }) => {
+      if (!activeSession || activeSession.status === "completed") return;
+      try {
+        const res = await api(`/communication/sessions/${activeSession.id}`, {
+          method: "PATCH",
+          body: JSON.stringify(patch),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.session) setActiveSession(data.session);
+        }
+      } catch {
+        // Best-effort sync; turns also carry latest preferences
+      }
+    },
+    [activeSession]
+  );
 
   // Silent background refresh of sessions + suggestions
   const refreshInBackground = useCallback(async (showSpinner = false) => {
@@ -502,39 +718,46 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     return () => window.removeEventListener("focus", onFocus);
   }, [refreshInBackground]);
 
-  const resizeComposer = useCallback(() => {
-    const el = composerInputRef.current;
-    if (!el) return;
-    if (
-      typeof CSS !== "undefined" &&
-      typeof CSS.supports === "function" &&
-      CSS.supports("field-sizing", "content")
-    ) {
-      el.style.height = "";
-      el.style.overflowY = "auto";
-      return;
+  const stopRecording = useCallback((discardTrailing = false) => {
+    manualStopRef.current = true;
+    isRecordingRef.current = false;
+    recRunIdRef.current += 1;
+
+    if (recRestartTimerRef.current !== null) {
+      window.clearTimeout(recRestartTimerRef.current);
+      recRestartTimerRef.current = null;
     }
-    el.style.height = "0px";
-    const maxHeight = 144;
-    const nextHeight = Math.min(el.scrollHeight, maxHeight);
-    el.style.height = `${Math.max(nextHeight, 38)}px`;
-    el.style.overflowY = el.scrollHeight > maxHeight ? "auto" : "hidden";
-  }, []);
 
-  useEffect(() => {
-    resizeComposer();
-  }, [draft, activeMode, editingMsgId, resizeComposer]);
-
-  useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, busyKey]);
-
-  const stopRecording = useCallback(() => {
-    try {
-      recognitionRef.current?.stop();
-    } catch {
-      // Ignore stop error
+    if (!discardTrailing) {
+      const committed = mergeSpokenText(
+        baseDraftRef.current,
+        latestFinalRef.current,
+        latestInterimRef.current
+      );
+      if (committed) {
+        baseDraftRef.current = committed;
+        setDraft(committed);
+      }
     }
+
+    latestFinalRef.current = "";
+    latestInterimRef.current = "";
+    heardSpeechRef.current = false;
+
+    const activeRec = recognitionRef.current;
+    recognitionRef.current = null;
+    if (activeRec) {
+      activeRec.onresult = null;
+      activeRec.onerror = null;
+      activeRec.onend = null;
+      try {
+        if (discardTrailing && activeRec.abort) activeRec.abort();
+        else activeRec.stop();
+      } catch {
+        // Ignore stop errors
+      }
+    }
+
     if (recordStartRef.current) {
       const elapsedSec = (Date.now() - recordStartRef.current) / 1000;
       recordedDurationRef.current =
@@ -545,9 +768,159 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     setInterimText("");
   }, []);
 
-  // Open a fresh practice console directly (no intermediate configure screen)
+  const startRecognitionInstance = useCallback(() => {
+    if (typeof window === "undefined") return;
+    const win = window as unknown as {
+      SpeechRecognition?: SpeechRecognitionCtor;
+      webkitSpeechRecognition?: SpeechRecognitionCtor;
+    };
+    const Ctor = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!Ctor) {
+      setError("Voice typing is not supported in this browser. Try Chrome/Edge or type below.");
+      isRecordingRef.current = false;
+      setIsRecording(false);
+      return;
+    }
+
+    const prevRec = recognitionRef.current;
+    if (prevRec) {
+      prevRec.onresult = null;
+      prevRec.onerror = null;
+      prevRec.onend = null;
+      try {
+        if (prevRec.abort) prevRec.abort();
+        else prevRec.stop();
+      } catch {
+        // Ignore stop errors
+      }
+      recognitionRef.current = null;
+    }
+
+    const runId = recRunIdRef.current + 1;
+    recRunIdRef.current = runId;
+    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    latestFinalRef.current = "";
+    latestInterimRef.current = "";
+    heardSpeechRef.current = false;
+
+    try {
+      const rec = new Ctor();
+      rec.lang = "en-IN";
+      rec.continuous = !isMobile;
+      rec.interimResults = true;
+
+      rec.onresult = (event: SpeechRecognitionEventLike) => {
+        if (runId !== recRunIdRef.current) return;
+        const { finalText, interimText: nextInterim } = extractTranscriptParts(event.results);
+        if (finalText || nextInterim) {
+          heardSpeechRef.current = true;
+        }
+        latestFinalRef.current = finalText;
+        latestInterimRef.current = nextInterim;
+
+        const merged = mergeSpokenText(baseDraftRef.current, finalText);
+        setDraft(merged);
+        setInterimText(nextInterim);
+      };
+
+      rec.onerror = (event: SpeechRecognitionErrorEventLike) => {
+        if (runId !== recRunIdRef.current) return;
+        if (event.error === "aborted") return;
+
+        // With Extra Thinking Time on mobile, ignore single no-speech timeouts gently once
+        if (event.error === "no-speech" && isMobile && extraThinkingRef.current && heardSpeechRef.current) {
+          return;
+        }
+
+        manualStopRef.current = true;
+        if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+          setError("Microphone access was blocked. Allow mic permission or type your response.");
+        } else if (event.error === "audio-capture") {
+          setError("No microphone was detected. Check your mic or type your response.");
+        } else if (event.error === "network") {
+          setError("Voice recognition needs an active connection. Try again or type below.");
+        } else if (event.error === "language-not-supported") {
+          setError("English (India) speech model is unavailable on this browser. You can type below.");
+        } else if (event.error !== "no-speech") {
+          setError(`Voice capture error (${event.error}). You can continue by typing.`);
+        }
+      };
+
+      rec.onend = () => {
+        if (runId !== recRunIdRef.current) return;
+
+        if (recordStartRef.current) {
+          const elapsedSec = (Date.now() - recordStartRef.current) / 1000;
+          recordedDurationRef.current =
+            (recordedDurationRef.current ?? 0) + Math.max(0.5, elapsedSec);
+          recordStartRef.current = null;
+        }
+
+        const committed = mergeSpokenText(
+          baseDraftRef.current,
+          latestFinalRef.current,
+          latestInterimRef.current
+        );
+        if (committed) {
+          baseDraftRef.current = committed;
+          setDraft(committed);
+        }
+
+        const shouldContinue = !manualStopRef.current && isMobile && heardSpeechRef.current;
+        latestFinalRef.current = "";
+        latestInterimRef.current = "";
+        heardSpeechRef.current = false;
+        recognitionRef.current = null;
+        setInterimText("");
+
+        if (shouldContinue) {
+          const pauseMs = extraThinkingRef.current ? 320 : 180;
+          recRestartTimerRef.current = window.setTimeout(() => {
+            recRestartTimerRef.current = null;
+            if (!manualStopRef.current && isRecordingRef.current) {
+              recordStartRef.current = Date.now();
+              startRecognitionRef.current?.();
+            }
+          }, pauseMs);
+          return;
+        }
+
+        isRecordingRef.current = false;
+        setIsRecording(false);
+      };
+
+      recognitionRef.current = rec;
+      recordStartRef.current = Date.now();
+      isRecordingRef.current = true;
+      setIsRecording(true);
+      rec.start();
+    } catch {
+      isRecordingRef.current = false;
+      setIsRecording(false);
+      recognitionRef.current = null;
+      setError("Could not start microphone. Please check browser mic permissions.");
+    }
+  }, []);
+
+  useEffect(() => {
+    startRecognitionRef.current = startRecognitionInstance;
+  }, [startRecognitionInstance]);
+
+  const toggleRecording = () => {
+    if (isRecordingRef.current) {
+      stopRecording(false);
+      return;
+    }
+    stopSpeaking();
+    setError("");
+    manualStopRef.current = false;
+    baseDraftRef.current = draft.trim();
+    startRecognitionInstance();
+  };
+
+  // Navigation actions
   const openModeDirectly = (mode: CommMode) => {
-    if (isRecording) stopRecording();
+    if (isRecordingRef.current) stopRecording(true);
     stopSpeaking();
     setError("");
     setShowSuggestions(false);
@@ -555,7 +928,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     setActiveSession(null);
     setScorecard(null);
     setShowTranscript(false);
-    setShowHintCard(false);
     setBannerOpen(false);
     setDrawerOpen(false);
     setDraft("");
@@ -573,8 +945,8 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     };
     setMessages([openerMsg]);
 
-    if (autoSpeak && ttsSupported) {
-      speakText(openerMsg.content, openerMsg.id);
+    if (autoSpeakRef.current && ttsSupported) {
+      speakText(openerMsg.content, openerMsg.id, true);
     }
   };
 
@@ -585,7 +957,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   };
 
   const exitToLobby = () => {
-    if (isRecording) stopRecording();
+    if (isRecordingRef.current) stopRecording(true);
     stopSpeaking();
     setActiveMode(null);
     setActiveSession(null);
@@ -600,85 +972,8 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     refreshInBackground(false);
   };
 
-  const toggleRecording = () => {
-    if (isRecording) {
-      stopRecording();
-      return;
-    }
-    if (typeof window === "undefined") return;
-    const win = window as unknown as {
-      SpeechRecognition?: SpeechRecognitionCtor;
-      webkitSpeechRecognition?: SpeechRecognitionCtor;
-    };
-    const Ctor = win.SpeechRecognition || win.webkitSpeechRecognition;
-    if (!Ctor) {
-      setError("Voice input is not supported in this browser. Try Chrome/Edge or type below.");
-      return;
-    }
-
-    stopSpeaking();
-    setError("");
-
-    try {
-      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-      const rec = new Ctor();
-      rec.lang = "en-IN";
-      rec.continuous = !isMobile;
-      rec.interimResults = true;
-
-      baseDraftRef.current = draft.trim();
-
-      rec.onresult = (event: SpeechRecognitionEventLike) => {
-        let finalAll = "";
-        let interimAll = "";
-        for (let i = 0; i < event.results.length; i += 1) {
-          const res = event.results[i];
-          const text = (res[0]?.transcript ?? "").trim();
-          if (!text) continue;
-          if (res.isFinal) {
-            finalAll += (finalAll ? " " : "") + text;
-          } else {
-            interimAll += (interimAll ? " " : "") + text;
-          }
-        }
-        const merged = [baseDraftRef.current, finalAll].filter(Boolean).join(" ");
-        setDraft(merged);
-        setInterimText(interimAll);
-      };
-
-      rec.onerror = (event: SpeechRecognitionErrorEventLike) => {
-        if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-          setError("Microphone access was blocked. Allow mic permission or type your response.");
-        } else if (event.error !== "no-speech" && event.error !== "aborted") {
-          setError(`Voice capture error (${event.error}). You can continue by typing.`);
-        }
-        setIsRecording(false);
-        setInterimText("");
-      };
-
-      rec.onend = () => {
-        if (recordStartRef.current) {
-          const elapsedSec = (Date.now() - recordStartRef.current) / 1000;
-          recordedDurationRef.current =
-            (recordedDurationRef.current ?? 0) + Math.max(0.5, elapsedSec);
-          recordStartRef.current = null;
-        }
-        setIsRecording(false);
-        setInterimText("");
-      };
-
-      recognitionRef.current = rec;
-      recordStartRef.current = Date.now();
-      setIsRecording(true);
-      rec.start();
-    } catch {
-      setIsRecording(false);
-      setError("Could not start microphone. Please check browser mic permissions.");
-    }
-  };
-
   async function handleOpenExistingSession(sessionId: string) {
-    if (isRecording) stopRecording();
+    if (isRecordingRef.current) stopRecording(true);
     stopSpeaking();
     setBusyKey(`open-${sessionId}`);
     setError("");
@@ -709,13 +1004,12 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       );
       setScorecard(loaded.feedback_json ?? null);
       setShowTranscript(false);
-      setShowHintCard(false);
       setBannerOpen(false);
       setDrawerOpen(false);
       setDraft("");
       setSelectedMsgId(null);
       setEditingMsgId(null);
-        recordedDurationRef.current = null;
+      recordedDurationRef.current = null;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load conversation.");
     } finally {
@@ -743,17 +1037,84 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     }
   }
 
-  async function handleSendTurn() {
-    if (!activeMode) return;
-    if (isRecording) stopRecording();
+  async function handleClearEmptySessions() {
+    setBusyKey("clear-empty");
+    setError("");
+    try {
+      const res = await api("/communication/clear-empty-sessions", {
+        method: "POST",
+        body: JSON.stringify({ exclude_session_id: activeSession?.id ?? null }),
+      });
+      if (!res.ok) {
+        throw new Error(await readErrorMessage(res, "Could not clear empty chats."));
+      }
+      await refreshInBackground(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not clear empty chats.");
+    } finally {
+      setBusyKey("");
+    }
+  }
 
-    const combined = [draft.trim(), interimText.trim()].filter(Boolean).join(" ").trim();
+  async function handleRetryUnsavedCall() {
+    if (!unsavedCall) return;
+    setBusyKey("retry-unsaved");
+    setError("");
+    try {
+      const res = await api("/communication/live-save", {
+        method: "POST",
+        body: JSON.stringify({
+          mode: unsavedCall.mode,
+          difficulty: unsavedCall.difficulty,
+          language_hint: unsavedCall.language_hint,
+          session_id: unsavedCall.session_id,
+          turns: unsavedCall.turns,
+        }),
+      });
+      if (!res.ok) {
+        throw new Error(await readErrorMessage(res, "Could not save recovered call."));
+      }
+      const data = await res.json();
+      try {
+        window.localStorage.removeItem(UNSAVED_CALL_STORAGE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+      setUnsavedCall(null);
+      await handleLiveCallSaved({
+        session: data.session,
+        messages: Array.isArray(data.messages) ? data.messages : [],
+        shouldScore: false,
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Still unable to save recovered call.");
+    } finally {
+      setBusyKey("");
+    }
+  }
+
+  const dismissUnsavedCall = () => {
+    try {
+      window.localStorage.removeItem(UNSAVED_CALL_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    setUnsavedCall(null);
+  };
+
+  async function handleSendTurn(overrideText?: string) {
+    if (!activeMode) return;
+    if (isRecordingRef.current) stopRecording(true);
+
+    const combined = (
+      overrideText ?? [draft.trim(), interimText.trim()].filter(Boolean).join(" ")
+    ).trim();
     if (combined.length < 2) {
       setError("Speak or type at least a short sentence first.");
       return;
     }
 
-    if (editingMsgId) {
+    if (!overrideText && editingMsgId) {
       const targetMsg = messages.find((m) => m.id === editingMsgId);
       if (targetMsg) {
         await handleSaveEdit(targetMsg, combined);
@@ -762,7 +1123,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       setEditingMsgId(null);
     }
 
-    const durationSec = recordedDurationRef.current;
+    const durationSec = overrideText ? null : recordedDurationRef.current;
     const tempId = `temp-${Date.now()}`;
     const optimisticMsg: CommMessage = {
       id: tempId,
@@ -773,7 +1134,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       pending: true,
     };
 
-    // Optimistic UI: show message immediately
     setMessages((prev) => [...prev, optimisticMsg]);
     setDraft("");
     setInterimText("");
@@ -782,9 +1142,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     setBusyKey("turn");
     setError("");
     stopSpeaking();
-    if (autoSpeak && ttsSupported) {
-      unlockSpeech();
-    }
 
     try {
       const res = activeSession
@@ -831,8 +1188,8 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
         return [...withoutTemp, ...added];
       });
 
-      if (autoSpeak && ttsSupported && data.assistant_message?.content) {
-        speakText(data.assistant_message.content, data.assistant_message.id);
+      if (autoSpeakRef.current && ttsSupported && data.assistant_message?.content) {
+        speakText(data.assistant_message.content, data.assistant_message.id, true);
       }
 
       refreshInBackground(false);
@@ -876,7 +1233,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   }, []);
 
   const startEditingMessage = (msg: CommMessage) => {
-    if (isRecording) stopRecording();
+    if (isRecordingRef.current) stopRecording(true);
     stopSpeaking();
     setSelectedMsgId(null);
     setEditingMsgId(msg.id);
@@ -921,7 +1278,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       pending: true,
     };
 
-    // Optimistic UI: keep messages above, replace edited message, drop everything below
     setMessages([...messages.slice(0, targetIdx), optimisticMsg]);
     setEditingMsgId(null);
     setDraft("");
@@ -932,9 +1288,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     setBusyKey("turn");
     setError("");
     stopSpeaking();
-    if (autoSpeak && ttsSupported) {
-      unlockSpeech();
-    }
 
     try {
       const res = await api(
@@ -971,8 +1324,8 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
         return [...withoutTemp, ...added];
       });
 
-      if (autoSpeak && ttsSupported && data.assistant_message?.content) {
-        speakText(data.assistant_message.content, data.assistant_message.id);
+      if (autoSpeakRef.current && ttsSupported && data.assistant_message?.content) {
+        speakText(data.assistant_message.content, data.assistant_message.id, true);
       }
 
       refreshInBackground(false);
@@ -995,12 +1348,16 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     const savedSession = payload.session as unknown as CommSession;
     const savedMsgs = payload.messages as unknown as CommMessage[];
 
+    setActiveMode(savedSession.mode);
     setActiveSession(savedSession);
+    setDifficulty(normalizeDifficulty(savedSession.difficulty));
+    setLanguageHint(normalizeLangHint(savedSession.language_hint));
     if (savedMsgs.length > 0) {
       setMessages((prev) => {
         if (prev.length === 1 && prev[0]?.model === "opener" && !activeSession) {
           return savedMsgs;
         }
+        if (prev.length === 0) return savedMsgs;
         return [...prev, ...savedMsgs];
       });
     }
@@ -1020,7 +1377,12 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
           setShowTranscript(false);
           refreshInBackground(false);
         } else {
-          setError(await readErrorMessage(res, "Call saved, but scoring failed. Tap Finish in the top menu to retry."));
+          setError(
+            await readErrorMessage(
+              res,
+              "Call saved, but scoring failed. Tap Finish in the top menu to retry."
+            )
+          );
         }
       } catch {
         setError("Call saved, but scoring failed. Tap Finish in the top menu to retry.");
@@ -1035,7 +1397,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       setError("Send at least one speaking or typing turn before finishing.");
       return;
     }
-    if (isRecording) stopRecording();
+    if (isRecordingRef.current) stopRecording(true);
     stopSpeaking();
     setBannerOpen(false);
 
@@ -1071,19 +1433,18 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   );
 
   // =====================================================================
-  // VIEW 1: FULL-SCREEN PRACTICE CONSOLE (ChatGPT / Gemini style)
+  // VIEW 1: FULL-SCREEN PRACTICE CONSOLE
   // =====================================================================
   if (activeMode) {
     const modeTitle = MODE_TITLES[activeMode];
-    const hintGuide = STRUCTURE_HINTS[activeMode];
     const isCompleted = activeSession?.status === "completed" && Boolean(scorecard);
+    const showStarters = !isCompleted && userTurnCount === 0 && !editingMsgId && busyKey !== "turn";
 
     return (
-      <div className="relative flex min-h-[calc(100dvh-60px)] w-full flex-1 flex-col bg-white/80">
+      <div className="relative flex min-h-[100dvh] w-full flex-1 flex-col bg-white/80 lg:min-h-[calc(100dvh-60px)]">
         {/* MINIMAL TOP BANNER: [Three Lines]   Section Name   [Down Arrow] */}
-        <div className="sticky top-[60px] z-20 border-b border-purple-200/80 bg-white/95 backdrop-blur">
+        <div className="sticky top-0 z-20 border-b border-purple-200/80 bg-white/95 backdrop-blur lg:top-[60px]">
           <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-3 py-2.5 sm:px-6">
-            {/* Left: Three Lines -> Recent Conversations Drawer */}
             <button
               type="button"
               onClick={() => {
@@ -1094,10 +1455,9 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
               aria-label="Open recent conversations"
               className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[#5b21b6] transition hover:bg-purple-50"
             >
-              <Menu className="h-5 w-5"/>
+              <Menu className="h-5 w-5" />
             </button>
 
-            {/* Center: Section Name Only (also clickable to toggle dropdown) */}
             <button
               type="button"
               onClick={() => setBannerOpen((v) => !v)}
@@ -1106,7 +1466,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
               {modeTitle}
             </button>
 
-            {/* Right: Down Arrow Only */}
             <button
               type="button"
               onClick={() => setBannerOpen((v) => !v)}
@@ -1114,11 +1473,15 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
               aria-label="Toggle session controls"
               className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[#5b21b6] transition hover:bg-purple-50"
             >
-              <ChevronDown className={`h-5 w-5 transition-transform duration-200 ${bannerOpen ? "rotate-180" : ""}`} />
+              <ChevronDown
+                className={`h-5 w-5 transition-transform duration-200 ${
+                  bannerOpen ? "rotate-180" : ""
+                }`}
+              />
             </button>
           </div>
 
-          {/* DROPDOWN PANEL: Difficulty, Coaching Hints Language, Auto-Speak, Speed, Structure Hint, Finish */}
+          {/* DROPDOWN PANEL */}
           {bannerOpen && (
             <div className="border-t border-purple-100 bg-purple-50/85 px-3 py-3.5 sm:px-6">
               <div className="mx-auto max-w-3xl space-y-3.5">
@@ -1133,7 +1496,10 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                           <button
                             key={d}
                             type="button"
-                            onClick={() => setDifficulty(d)}
+                            onClick={() => {
+                              setDifficulty(d);
+                              void persistSessionPref({ difficulty: d });
+                            }}
                             className={`rounded-lg py-1.5 text-xs font-semibold capitalize transition ${
                               difficulty === d
                                 ? "bg-[#5b21b6] text-white"
@@ -1155,7 +1521,10 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                           <button
                             key={opt.code}
                             type="button"
-                            onClick={() => setLanguageHint(opt.code)}
+                            onClick={() => {
+                              setLanguageHint(opt.code);
+                              void persistSessionPref({ language_hint: opt.code });
+                            }}
                             className={`rounded-lg py-1.5 text-xs font-semibold transition ${
                               languageHint === opt.code
                                 ? "bg-[#5b21b6] text-white"
@@ -1175,10 +1544,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                     <>
                       <button
                         type="button"
-                        onClick={() => {
-                          if (autoSpeak) stopSpeaking();
-                          setAutoSpeak((v) => !v);
-                        }}
+                        onClick={toggleAutoSpeak}
                         className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
                           autoSpeak
                             ? "border-[#5b21b6] bg-[#5b21b6] text-white"
@@ -1186,16 +1552,16 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                         }`}
                       >
                         {autoSpeak ? (
-                          <Volume2 className="h-3.5 w-3.5"/>
+                          <Volume2 className="h-3.5 w-3.5" />
                         ) : (
-                          <VolumeX className="h-3.5 w-3.5"/>
+                          <VolumeX className="h-3.5 w-3.5" />
                         )}
                         Auto-Speak {autoSpeak ? "On" : "Off"}
                       </button>
 
                       <button
                         type="button"
-                        onClick={() => setSpeechRate((r) => (r === 1.0 ? 0.85 : 1.0))}
+                        onClick={toggleSpeechRate}
                         className="rounded-xl border border-purple-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#5b21b6] hover:bg-purple-50"
                       >
                         Speed: {speechRate === 1.0 ? "1.0x" : "0.85x"}
@@ -1206,21 +1572,15 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                   {!isCompleted && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setShowHintCard((v) => {
-                          const next = !v;
-                          if (next) setBannerOpen(false);
-                          return next;
-                        });
-                      }}
+                      onClick={toggleExtraThinkingTime}
                       className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                        showHintCard
+                        extraThinkingTime
                           ? "border-[#5b21b6] bg-purple-100 text-[#5b21b6]"
-                          : "border-purple-200 bg-white text-[#5b21b6] hover:bg-purple-50"
+                          : "border-purple-200 bg-white text-zinc-700 hover:bg-purple-50"
                       }`}
                     >
-                      <Lightbulb className="h-3.5 w-3.5"/>
-                      {showHintCard ? "Hide Structure Hint" : "Show Structure Hint"}
+                      <Clock className="h-3.5 w-3.5" />
+                      Extra Thinking Time {extraThinkingTime ? "On" : "Off"}
                     </button>
                   )}
 
@@ -1237,9 +1597,9 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                       className="ml-auto inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-emerald-700 disabled:opacity-45"
                     >
                       {busyKey === "finish" ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin"/>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
-                        <Award className="h-3.5 w-3.5"/>
+                        <Award className="h-3.5 w-3.5" />
                       )}
                       {busyKey === "finish" ? "Scoring..." : "Finish & Score"}
                     </button>
@@ -1250,7 +1610,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
           )}
         </div>
 
-        {/* RECENT CONVERSATIONS SLIDE-OVER DRAWER (Left Menu) */}
+        {/* RECENT CONVERSATIONS SLIDE-OVER DRAWER */}
         {drawerOpen && (
           <div className="fixed inset-0 z-50 flex">
             <div
@@ -1266,7 +1626,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                   aria-label="Close drawer"
                   className="rounded-lg p-1 text-zinc-500 hover:bg-purple-50 hover:text-[#5b21b6]"
                 >
-                  <X className="h-4 w-4"/>
+                  <X className="h-4 w-4" />
                 </button>
               </div>
 
@@ -1276,7 +1636,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                   onClick={() => openModeDirectly(activeMode)}
                   className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#5b21b6] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#4c1d95]"
                 >
-                  <Plus className="h-3.5 w-3.5"/>
+                  <Plus className="h-3.5 w-3.5" />
                   New {modeTitle}
                 </button>
                 <button
@@ -1284,9 +1644,20 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                   onClick={exitToLobby}
                   className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50/60 px-3 py-2 text-xs font-semibold text-[#5b21b6] transition hover:bg-purple-100"
                 >
-                  <ArrowLeft className="h-3.5 w-3.5"/>
+                  <ArrowLeft className="h-3.5 w-3.5" />
                   All Communication Modes
                 </button>
+                {sessions.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleClearEmptySessions()}
+                    disabled={busyKey === "clear-empty"}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-zinc-600 transition hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    {busyKey === "clear-empty" ? "Clearing..." : "Clear empty chats"}
+                  </button>
+                )}
               </div>
 
               <div className="flex-1 space-y-2 overflow-y-auto p-3">
@@ -1331,7 +1702,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                           aria-label="Delete conversation"
                           className="rounded-lg p-1 text-zinc-400 hover:bg-red-50 hover:text-red-600"
                         >
-                          <Trash2 className="h-3.5 w-3.5"/>
+                          <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
                     );
@@ -1339,6 +1710,32 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                 )}
               </div>
             </aside>
+          </div>
+        )}
+
+        {/* UNSAVED CALL RECOVERY BANNER */}
+        {unsavedCall && (
+          <div className="mx-auto mt-3 w-full max-w-3xl px-3 sm:px-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+              <span>An unsaved live call transcript was found on this device.</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleRetryUnsavedCall()}
+                  disabled={busyKey === "retry-unsaved"}
+                  className="rounded-lg bg-amber-600 px-3 py-1 font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                >
+                  {busyKey === "retry-unsaved" ? "Saving..." : "Retry Save"}
+                </button>
+                <button
+                  type="button"
+                  onClick={dismissUnsavedCall}
+                  className="rounded-lg border border-amber-300 px-2.5 py-1 font-semibold text-amber-800 hover:bg-amber-100"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
@@ -1351,14 +1748,14 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
           </div>
         )}
 
-        {/* SCORECARD VIEW (after clicking Finish in dropdown) */}
+        {/* SCORECARD VIEW */}
         {isCompleted && scorecard && (
           <div className="mx-auto w-full max-w-3xl px-3 py-5 sm:px-6">
             <div className="rounded-3xl border border-purple-200 bg-white p-5 shadow-sm sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-4 border-b border-purple-50 pb-5">
                 <div>
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-purple-100 px-3 py-1 text-xs font-semibold text-[#5b21b6]">
-                    <Award className="h-3.5 w-3.5"/> Session Scorecard
+                    <Award className="h-3.5 w-3.5" /> Session Scorecard
                   </span>
                   <h2 className="mt-2 text-xl font-bold text-[#140d29]">
                     Communication Report
@@ -1412,8 +1809,8 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                     Strengths
                   </h3>
                   <ul className="mt-2 list-disc space-y-1.5 pl-4 text-sm text-zinc-700">
-                    {(scorecard.strengths ?? []).map((s, idx) => (
-                      <li key={idx}>{s}</li>
+                    {(scorecard.strengths ?? []).map((st, idx) => (
+                      <li key={idx}>{st}</li>
                     ))}
                   </ul>
                 </div>
@@ -1464,11 +1861,11 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                             >
                               {speakingMsgId === rwId ? (
                                 <>
-                                  <Square className="h-3 w-3"/> Stop
+                                  <Square className="h-3 w-3" /> Stop
                                 </>
                               ) : (
                                 <>
-                                  <Play className="h-3 w-3"/> Repeat
+                                  <Play className="h-3 w-3" /> Repeat
                                 </>
                               )}
                             </button>
@@ -1486,7 +1883,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                   onClick={() => openModeDirectly(activeMode)}
                   className="inline-flex items-center gap-2 rounded-xl bg-[#5b21b6] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#4c1d95]"
                 >
-                  <Plus className="h-4 w-4"/>
+                  <Plus className="h-4 w-4" />
                   New Practice
                 </button>
                 <button
@@ -1503,7 +1900,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
 
         {/* FULL-SCREEN CONVERSATION STREAM */}
         {(!isCompleted || showTranscript) && (
-          <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-3 pb-44 pt-4 sm:px-6 lg:pb-8">
+          <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-3 pb-48 pt-4 sm:px-6 lg:pb-8">
             <div className="flex-1 space-y-5">
               {messages.map((msg) => {
                 const isUser = msg.role === "user";
@@ -1519,34 +1916,49 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                     <div key={msg.id} className="space-y-2">
                       <div className="rounded-2xl border border-purple-100/90 bg-purple-50/45 px-4 py-3.5 text-[15px] leading-relaxed text-zinc-800">
                         <p className="whitespace-pre-wrap">{msg.content}</p>
-                        {ttsSupported && (
-                          <div className="mt-2.5 flex items-center justify-between gap-3 border-t border-purple-100/80 pt-2 text-[11px] text-zinc-500">
-                            <span>
-                              {msg.model && msg.model !== "opener"
-                                ? `Coach \u00b7 ${msg.model}`
-                                : "Coach"}
-                            </span>
+                        <div className="mt-2.5 flex items-center justify-between gap-3 border-t border-purple-100/80 pt-2 text-[11px] text-zinc-500">
+                          <span>
+                            {msg.model && msg.model !== "opener"
+                              ? `Coach \u00b7 ${msg.model}`
+                              : "Coach"}
+                          </span>
+                          <div className="flex items-center gap-2.5">
                             <button
                               type="button"
-                              onClick={() =>
-                                speakingMsgId === msg.id
-                                  ? stopSpeaking()
-                                  : speakText(msg.content, msg.id)
-                              }
-                              className="inline-flex items-center gap-1 font-semibold text-[#5b21b6] hover:underline"
+                              onClick={() => void handleCopyMessage(msg.id, msg.content)}
+                              aria-label="Copy coach message"
+                              title="Copy"
+                              className="inline-flex h-6 w-6 items-center justify-center rounded-md text-zinc-500 transition hover:bg-purple-100/80 hover:text-[#5b21b6]"
                             >
-                              {speakingMsgId === msg.id ? (
-                                <>
-                                  <Square className="h-3 w-3"/> Stop
-                                </>
+                              {copiedMsgId === msg.id ? (
+                                <Check className="h-3.5 w-3.5 text-emerald-600" />
                               ) : (
-                                <>
-                                  <Play className="h-3 w-3"/> Listen
-                                </>
+                                <Copy className="h-3.5 w-3.5" />
                               )}
                             </button>
+                            {ttsSupported && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  speakingMsgId === msg.id
+                                    ? stopSpeaking()
+                                    : speakText(msg.content, msg.id)
+                                }
+                                className="inline-flex items-center gap-1 font-semibold text-[#5b21b6] hover:underline"
+                              >
+                                {speakingMsgId === msg.id ? (
+                                  <>
+                                    <Square className="h-3 w-3" /> Stop
+                                  </>
+                                ) : (
+                                  <>
+                                    <Play className="h-3 w-3" /> Listen
+                                  </>
+                                )}
+                              </button>
+                            )}
                           </div>
-                        )}
+                        </div>
                       </div>
                     </div>
                   );
@@ -1554,7 +1966,10 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
 
                 const isEditing = editingMsgId === msg.id;
                 const isSelected = selectedMsgId === msg.id;
-                const canEdit = Boolean(activeSession && !isCompleted && !msg.pending && busyKey !== "turn");
+                const canEdit = Boolean(
+                  activeSession && !isCompleted && !msg.pending && busyKey !== "turn"
+                );
+                const hasStructureHint = Boolean(fb?.structure_hint && fb.structure_hint.trim());
 
                 return (
                   <div key={msg.id} className="flex flex-col items-end space-y-2">
@@ -1604,7 +2019,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                       <div className="flex items-center gap-1 rounded-full border border-purple-200 bg-white p-1 shadow-sm">
                         <button
                           type="button"
-                          onClick={() => handleCopyMessage(msg.id, msg.content)}
+                          onClick={() => void handleCopyMessage(msg.id, msg.content)}
                           aria-label="Copy message"
                           title="Copy"
                           className="inline-flex h-8 w-8 items-center justify-center rounded-full text-zinc-700 transition hover:bg-purple-50 hover:text-[#5b21b6]"
@@ -1630,6 +2045,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                       </div>
                     )}
 
+                    {/* FULL-WIDTH FEEDBACK CARD (includes adaptive single-point Structure hint ONLY when needed) */}
                     {!msg.pending && (
                       <div className="w-full rounded-2xl border border-purple-100 bg-purple-50/45 p-3.5 text-xs">
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -1656,7 +2072,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                           </span>
                           {fb?.is_clean && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 font-semibold text-emerald-800">
-                              <CheckCircle2 className="h-3 w-3"/> Natural phrasing
+                              <CheckCircle2 className="h-3 w-3" /> Natural phrasing
                             </span>
                           )}
                         </div>
@@ -1679,11 +2095,11 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                               >
                                 {speakingMsgId === betterId ? (
                                   <>
-                                    <Square className="h-3 w-3"/> Stop
+                                    <Square className="h-3 w-3" /> Stop
                                   </>
                                 ) : (
                                   <>
-                                    <Play className="h-3 w-3"/> Shadow
+                                    <Play className="h-3 w-3" /> Shadow
                                   </>
                                 )}
                               </button>
@@ -1694,6 +2110,12 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                           <p className="mt-1.5 text-zinc-600">
                             <span className="font-semibold text-zinc-800">Tip: </span>
                             {fb.key_fix}
+                          </p>
+                        )}
+                        {hasStructureHint && (
+                          <p className="mt-1.5 rounded-lg bg-white/90 px-2.5 py-1.5 text-purple-950 ring-1 ring-purple-100">
+                            <span className="font-semibold text-[#5b21b6]">Structure: </span>
+                            {fb?.structure_hint}
                           </p>
                         )}
                         {fb?.vocab_upgrade && (
@@ -1716,7 +2138,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
 
               {busyKey === "turn" && (
                 <div className="inline-flex items-center gap-2 rounded-2xl border border-purple-100 bg-purple-50/70 px-4 py-2.5 text-xs font-semibold text-[#5b21b6]">
-                  <Loader2 className="h-4 w-4 animate-spin"/>
+                  <Loader2 className="h-4 w-4 animate-spin" />
                   Coach is replying...
                 </div>
               )}
@@ -1726,12 +2148,14 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
           </div>
         )}
 
+        {/* LIVE VOICE CALL OVERLAY (Hands-free WebRTC) */}
         {liveCallOpen && (
           <LiveVoiceOverlay
             mode={activeMode}
             modeTitle={modeTitle}
             difficulty={difficulty}
             languageHint={languageHint}
+            extraThinkingTime={extraThinkingTime}
             existingSessionId={activeSession?.id ?? null}
             recentContext={messages
               .filter((m) => !m.pending && m.model !== "opener")
@@ -1742,27 +2166,22 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
           />
         )}
 
-        {/* COMPACT FULL-WIDTH BOTTOM COMPOSER (Type + Speak + Send) */}
+        {/* FULL-WIDTH STACKED AUTO-EXPANDING COMPOSER */}
         {!isCompleted && (
           <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-purple-200/80 bg-white/95 px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur lg:sticky lg:z-20 lg:px-6 lg:py-3">
             <div className="mx-auto max-w-3xl">
-              {showHintCard && (
-                <div className="mb-2 max-h-40 overflow-y-auto rounded-2xl border border-purple-200 bg-purple-50/95 p-3 text-xs text-purple-950 shadow-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="font-bold text-[#5b21b6]">{hintGuide.title}</p>
+              {showStarters && (
+                <div className="mb-2 flex flex-wrap gap-1.5">
+                  {STARTER_CHIPS[activeMode].map((chip) => (
                     <button
+                      key={chip}
                       type="button"
-                      onClick={() => setShowHintCard(false)}
-                      className="text-[11px] font-semibold text-purple-700 hover:underline"
+                      onClick={() => void handleSendTurn(chip)}
+                      className="rounded-full border border-purple-200 bg-purple-50/70 px-3 py-1 text-xs font-medium text-[#5b21b6] transition hover:border-[#5b21b6] hover:bg-purple-100"
                     >
-                      Hide
+                      {chip}
                     </button>
-                  </div>
-                  <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-zinc-700">
-                    {hintGuide.steps.map((step, idx) => (
-                      <li key={idx}>{step}</li>
-                    ))}
-                  </ol>
+                  ))}
                 </div>
               )}
 
@@ -1806,7 +2225,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey) {
                       e.preventDefault();
-                      if (busyKey !== "turn") handleSendTurn();
+                      if (busyKey !== "turn") void handleSendTurn();
                     } else if (e.key === "Escape" && editingMsgId) {
                       e.preventDefault();
                       cancelEditingMessage();
@@ -1817,8 +2236,8 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                     editingMsgId
                       ? "Edit your message..."
                       : speechSupported
-                      ? "Type or tap Speak..."
-                      : "Type your message..."
+                      ? "Type, dictate with Mic, or tap Speak for a call..."
+                      : "Type your message or tap Speak for a call..."
                   }
                   className="sb-autogrow max-h-36 min-h-[38px] w-full resize-none overflow-y-auto bg-transparent px-2.5 py-2 text-sm leading-5 text-zinc-800 outline-none"
                 />
@@ -1849,7 +2268,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                   <button
                     type="button"
                     onClick={() => {
-                      if (isRecording) stopRecording();
+                      if (isRecordingRef.current) stopRecording(true);
                       stopSpeaking();
                       setBannerOpen(false);
                       setError("");
@@ -1866,7 +2285,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
 
                   <button
                     type="button"
-                    onClick={handleSendTurn}
+                    onClick={() => void handleSendTurn()}
                     disabled={busyKey === "turn" || (!draft.trim() && !interimText.trim())}
                     aria-label="Send"
                     className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl bg-[#5b21b6] px-3.5 text-xs font-semibold text-white transition hover:bg-[#4c1d95] disabled:opacity-45"
@@ -1884,7 +2303,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   }
 
   // =====================================================================
-  // VIEW 2: SUGGESTIONS REPORT (Across Fluency, GD, Viva, Grammar, Structure)
+  // VIEW 2: SUGGESTIONS REPORT
   // =====================================================================
   if (showSuggestions) {
     const dims = suggestions?.dimensions;
@@ -1897,7 +2316,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
             aria-label="Back to Communication Skills"
             className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-purple-200 bg-white text-[#5b21b6] shadow-2xs transition hover:bg-purple-50"
           >
-            <ArrowLeft className="h-4 w-4"/>
+            <ArrowLeft className="h-4 w-4" />
           </button>
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-[#5b21b6]">Suggestions</h1>
@@ -1913,7 +2332,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
           </div>
         ) : !suggestions || !suggestions.has_data ? (
           <div className="rounded-3xl border border-purple-100 bg-white p-8 text-center">
-            <Sparkles className="mx-auto h-7 w-7 text-[#5b21b6]"/>
+            <Sparkles className="mx-auto h-7 w-7 text-[#5b21b6]" />
             <h2 className="mt-3 text-base font-bold text-[#140d29]">
               No communication insights yet
             </h2>
@@ -1923,7 +2342,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
           </div>
         ) : (
           <div className="space-y-5">
-            {/* 4 Skill Dimensions: Fluency, Grammar, Vocabulary, Structure */}
             <section className="rounded-3xl border border-purple-100 bg-white p-5 shadow-2xs">
               <h2 className="text-sm font-bold text-[#5b21b6]">
                 Skill Breakdown (Fluency, Grammar, Structure &amp; Vocabulary)
@@ -1960,24 +2378,27 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                 })}
               </div>
 
-              {/* Track Breakdown (Conversation, GD, Viva, Polisher) */}
               <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                 {suggestions.mode_summary.map((ms) => (
-                  <div
+                  <button
                     key={ms.mode}
-                    className="rounded-xl border border-purple-100/80 bg-zinc-50/70 px-3 py-2 text-xs"
+                    type="button"
+                    onClick={() => openModeDirectly(ms.mode)}
+                    className="rounded-xl border border-purple-100/80 bg-zinc-50/70 px-3 py-2 text-left text-xs transition hover:border-[#5b21b6] hover:bg-purple-50/60"
                   >
                     <p className="font-semibold text-[#140d29]">{ms.label}</p>
                     <p className="mt-0.5 text-[11px] text-zinc-500">
                       {ms.sessions} session{ms.sessions === 1 ? "" : "s"}
                       {ms.avg_score !== null ? ` \u00b7 Avg ${ms.avg_score}/100` : ""}
                     </p>
-                  </div>
+                    <span className="mt-1 inline-block text-[10px] font-semibold text-[#5b21b6]">
+                      Practice this
+                    </span>
+                  </button>
                 ))}
               </div>
             </section>
 
-            {/* Key Improvements & Strengths */}
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <section className="rounded-3xl border border-amber-100 bg-white p-5 shadow-2xs">
                 <h2 className="text-sm font-bold text-amber-800">What Needs Improvement</h2>
@@ -2033,7 +2454,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
               </section>
             </div>
 
-            {/* Concrete Mistakes & Better Phrasings */}
             <section className="rounded-3xl border border-purple-100 bg-white p-5 shadow-2xs">
               <h2 className="text-sm font-bold text-[#5b21b6]">
                 Recent Mistakes &amp; Better Ways to Say Them
@@ -2077,11 +2497,11 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                             >
                               {speakingMsgId === mId ? (
                                 <>
-                                  <Square className="h-3 w-3"/> Stop
+                                  <Square className="h-3 w-3" /> Stop
                                 </>
                               ) : (
                                 <>
-                                  <Play className="h-3 w-3"/> Listen
+                                  <Play className="h-3 w-3" /> Listen
                                 </>
                               )}
                             </button>
@@ -2100,7 +2520,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   }
 
   // =====================================================================
-  // VIEW 3: CLEAN LOBBY (Suggestions Banner First + 4 Clean Mode Cards)
+  // VIEW 3: CLEAN LOBBY
   // =====================================================================
   return (
     <div className="space-y-6">
@@ -2113,13 +2533,35 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
         </p>
       </div>
 
+      {unsavedCall && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          <span>You have an unsaved live call transcript waiting to be uploaded.</span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleRetryUnsavedCall()}
+              disabled={busyKey === "retry-unsaved"}
+              className="rounded-lg bg-amber-600 px-3 py-1 font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+            >
+              {busyKey === "retry-unsaved" ? "Saving..." : "Retry Save"}
+            </button>
+            <button
+              type="button"
+              onClick={dismissUnsavedCall}
+              className="rounded-lg border border-amber-300 px-2.5 py-1 font-semibold text-amber-800 hover:bg-amber-100"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
       {error && (
         <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
           {error}
         </div>
       )}
 
-      {/* FIRST BANNER: Clean Suggestions Card (no arrow, no extra link text) */}
       <button
         type="button"
         onClick={openSuggestionsView}
@@ -2127,7 +2569,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       >
         <div className="flex items-center gap-3">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#5b21b6] text-white">
-            <Sparkles className="h-5 w-5"/>
+            <Sparkles className="h-5 w-5" />
           </div>
           <div>
             <h2 className="text-base font-bold text-[#140d29]">Suggestions</h2>
@@ -2138,7 +2580,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
         </div>
       </button>
 
-      {/* 4 CLEAN PRACTICE MODE CARDS (Direct open, no Configure & Start, no Recent list here) */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {PRACTICE_MODES.map((m) => (
           <button

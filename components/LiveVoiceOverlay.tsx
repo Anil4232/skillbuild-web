@@ -2,7 +2,17 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GoogleGenAI, InteractionWebRTCTransport } from "@google/genai";
-import { Award, Loader2, Mic, MicOff, PhoneOff, Volume2 } from "lucide-react";
+import {
+  Award,
+  Check,
+  Copy,
+  Loader2,
+  Mic,
+  MicOff,
+  PhoneOff,
+  RotateCcw,
+  Volume2,
+} from "lucide-react";
 import { api } from "@/lib/api";
 
 export type LiveTurn = {
@@ -18,13 +28,26 @@ type CaptionRow = {
   done: boolean;
 };
 
-type CallStatus = "connecting" | "listening" | "speaking" | "reconnecting" | "saving" | "error";
+type CallStatus =
+  | "connecting"
+  | "listening"
+  | "speaking"
+  | "reconnecting"
+  | "saving"
+  | "save_error"
+  | "error";
+
+export const UNSAVED_CALL_STORAGE_KEY = "sb_comm_unsaved_call";
+const MAX_RECONNECT_ATTEMPTS = 3;
+const CALL_WARN_SEC = 14 * 60;
+const CALL_MAX_SEC = 15 * 60;
 
 interface LiveVoiceOverlayProps {
   mode: "conversation" | "gd" | "viva" | "polisher";
   modeTitle: string;
   difficulty: "beginner" | "intermediate" | "advanced";
   languageHint: string;
+  extraThinkingTime?: boolean;
   existingSessionId?: string | null;
   recentContext?: LiveTurn[];
   onClose: () => void;
@@ -84,6 +107,7 @@ export default function LiveVoiceOverlay({
   modeTitle,
   difficulty,
   languageHint,
+  extraThinkingTime = false,
   existingSessionId,
   recentContext,
   onClose,
@@ -94,16 +118,24 @@ export default function LiveVoiceOverlay({
   const [errorMsg, setErrorMsg] = useState("");
   const [elapsedSec, setElapsedSec] = useState(0);
   const [captions, setCaptions] = useState<CaptionRow[]>([]);
+  const [micLevel, setMicLevel] = useState(0);
+  const [copiedTranscript, setCopiedTranscript] = useState(false);
+  const [pendingScoreOnRetry, setPendingScoreOnRetry] = useState(false);
 
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const meterRafRef = useRef<number | null>(null);
   const sessionRef = useRef<LiveSessionLike | null>(null);
   const captionsRef = useRef<CaptionRow[]>([]);
+  const unsavedTurnsRef = useRef<LiveTurn[]>([]);
   const endingRef = useRef(false);
   const startedRef = useRef(false);
   const mutedRef = useRef(false);
+  const reconnectCountRef = useRef(0);
   const interactionIdRef = useRef<string | null>(null);
   const authTokenRef = useRef<string | null>(null);
+  const hangUpRef = useRef<((shouldScore: boolean) => Promise<void>) | null>(null);
 
   useEffect(() => {
     captionsRef.current = captions;
@@ -113,14 +145,57 @@ export default function LiveVoiceOverlay({
     mutedRef.current = muted;
   }, [muted]);
 
-  // Call duration timer while connected
-  useEffect(() => {
-    if (status === "connecting" || status === "error" || status === "saving") return;
-    const id = window.setInterval(() => setElapsedSec((t) => t + 1), 1000);
-    return () => window.clearInterval(id);
-  }, [status]);
+  const stopMeter = useCallback(() => {
+    if (meterRafRef.current !== null) {
+      window.cancelAnimationFrame(meterRafRef.current);
+      meterRafRef.current = null;
+    }
+    const ctx = audioCtxRef.current;
+    audioCtxRef.current = null;
+    if (ctx) {
+      ctx.close().catch(() => {});
+    }
+    setMicLevel(0);
+  }, []);
+
+  const startMicMeter = useCallback((stream: MediaStream) => {
+    try {
+      const AudioCtor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtor) return;
+      const ctx = new AudioCtor();
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      audioCtxRef.current = ctx;
+
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      const tick = () => {
+        if (endingRef.current) return;
+        if (mutedRef.current) {
+          setMicLevel(0);
+        } else {
+          analyser.getByteTimeDomainData(data);
+          let sumSq = 0;
+          for (let i = 0; i < data.length; i += 1) {
+            const norm = (data[i] - 128) / 128;
+            sumSq += norm * norm;
+          }
+          const rms = Math.sqrt(sumSq / data.length);
+          setMicLevel(Math.min(1, rms * 4.5));
+        }
+        meterRafRef.current = window.requestAnimationFrame(tick);
+      };
+      meterRafRef.current = window.requestAnimationFrame(tick);
+    } catch {
+      // Non-critical visual indicator
+    }
+  }, []);
 
   const stopTracks = useCallback(() => {
+    stopMeter();
     const stream = mediaStreamRef.current;
     mediaStreamRef.current = null;
     if (stream) {
@@ -128,7 +203,92 @@ export default function LiveVoiceOverlay({
         track.stop();
       }
     }
-  }, []);
+  }, [stopMeter]);
+
+  // Call duration timer + 15-minute soft cap
+  useEffect(() => {
+    if (
+      status === "connecting" ||
+      status === "error" ||
+      status === "saving" ||
+      status === "save_error"
+    ) {
+      return;
+    }
+    const id = window.setInterval(() => {
+      setElapsedSec((prev) => {
+        const next = prev + 1;
+        if (next >= CALL_MAX_SEC && !endingRef.current) {
+          void hangUpRef.current?.(false);
+        }
+        return next;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [status]);
+
+  const persistTurns = useCallback(
+    async (turns: LiveTurn[], shouldScore: boolean) => {
+      setStatus("saving");
+      setErrorMsg("");
+      setPendingScoreOnRetry(shouldScore);
+
+      try {
+        window.localStorage.setItem(
+          UNSAVED_CALL_STORAGE_KEY,
+          JSON.stringify({
+            mode,
+            difficulty,
+            language_hint: languageHint,
+            session_id: existingSessionId || null,
+            turns,
+            shouldScore,
+            savedAt: Date.now(),
+          })
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
+
+      try {
+        const saveRes = await api("/communication/live-save", {
+          method: "POST",
+          body: JSON.stringify({
+            mode,
+            difficulty,
+            language_hint: languageHint,
+            session_id: existingSessionId || null,
+            turns,
+          }),
+        });
+        if (!saveRes.ok) {
+          throw new Error(
+            await readDetail(saveRes, `Could not save call transcript (${saveRes.status}).`)
+          );
+        }
+        const data = await saveRes.json();
+        try {
+          window.localStorage.removeItem(UNSAVED_CALL_STORAGE_KEY);
+        } catch {
+          // Ignore storage errors
+        }
+        const hasUserTurn = turns.some((t) => t.role === "user");
+        onSaved({
+          session: data.session,
+          messages: Array.isArray(data.messages) ? data.messages : [],
+          shouldScore: shouldScore && hasUserTurn,
+        });
+      } catch (e) {
+        const msg =
+          e instanceof Error
+            ? e.message
+            : "Network error while saving your conversation. Your transcript is backed up locally.";
+        setErrorMsg(msg);
+        setStatus("save_error");
+      }
+    },
+    [difficulty, existingSessionId, languageHint, mode, onSaved]
+  );
 
   const connectWebRtc = useCallback(async () => {
     const interactionId = interactionIdRef.current;
@@ -156,6 +316,7 @@ export default function LiveVoiceOverlay({
     sessionRef.current = session;
     session.transport?.setAudioEnabled?.(!mutedRef.current);
     audioEl.play().catch(() => {});
+    reconnectCountRef.current = 0;
     setStatus("listening");
 
     let needsReconnect = false;
@@ -167,8 +328,7 @@ export default function LiveVoiceOverlay({
 
       if (eventType === "output.transcript.start") {
         const tid = String(ev.transcript_id || `t-${Date.now()}`);
-        const role: "user" | "assistant" =
-          ev.source === "user" ? "user" : "assistant";
+        const role: "user" | "assistant" = ev.source === "user" ? "user" : "assistant";
         if (role === "assistant") setStatus("speaking");
         setCaptions((prev) => {
           if (prev.some((c) => c.id === tid)) return prev;
@@ -176,8 +336,7 @@ export default function LiveVoiceOverlay({
         });
       } else if (eventType === "output.transcript.delta") {
         const tid = String(ev.transcript_id || "");
-        const role: "user" | "assistant" =
-          ev.source === "user" ? "user" : "assistant";
+        const role: "user" | "assistant" = ev.source === "user" ? "user" : "assistant";
         const text = typeof ev.text === "string" ? ev.text : "";
         const isInterim = ev.transcription_type === "interim";
         if (!tid || !text) continue;
@@ -198,9 +357,7 @@ export default function LiveVoiceOverlay({
           }
           return prev.map((c) => {
             if (c.id !== tid) return c;
-            if (isInterim) {
-              return { ...c, interim: text };
-            }
+            if (isInterim) return { ...c, interim: text };
             return { ...c, text: `${c.text}${text}`, interim: "" };
           });
         });
@@ -242,6 +399,21 @@ export default function LiveVoiceOverlay({
     }
 
     if (needsReconnect && !endingRef.current) {
+      if (reconnectCountRef.current >= MAX_RECONNECT_ATTEMPTS) {
+        const turns = mergeCaptionTurns(captionsRef.current);
+        if (turns.length > 0) {
+          unsavedTurnsRef.current = turns;
+          endingRef.current = true;
+          stopTracks();
+          await persistTurns(turns, false);
+        } else {
+          setErrorMsg("Live connection dropped repeatedly. Please check your network and try again.");
+          setStatus("error");
+        }
+        return;
+      }
+      reconnectCountRef.current += 1;
+      const delayMs = reconnectCountRef.current * 1000;
       setStatus("reconnecting");
       try {
         session.detach?.();
@@ -249,9 +421,12 @@ export default function LiveVoiceOverlay({
         // Ignore detach errors
       }
       sessionRef.current = null;
-      await connectWebRtc();
+      await new Promise((resolve) => window.setTimeout(resolve, delayMs));
+      if (!endingRef.current) {
+        await connectWebRtc();
+      }
     }
-  }, []);
+  }, [persistTurns, stopTracks]);
 
   useEffect(() => {
     if (startedRef.current) return;
@@ -260,7 +435,9 @@ export default function LiveVoiceOverlay({
     const boot = async () => {
       try {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          throw new Error("Microphone access requires HTTPS and a supported mobile or desktop browser.");
+          throw new Error(
+            "Microphone access requires HTTPS and a supported mobile or desktop browser."
+          );
         }
 
         const stream = await navigator.mediaDevices.getUserMedia({
@@ -275,6 +452,7 @@ export default function LiveVoiceOverlay({
           return;
         }
         mediaStreamRef.current = stream;
+        startMicMeter(stream);
 
         const tokenRes = await api("/communication/live-token", {
           method: "POST",
@@ -282,6 +460,7 @@ export default function LiveVoiceOverlay({
             mode,
             difficulty,
             language_hint: languageHint,
+            extra_thinking_time: extraThinkingTime,
             recent_context: recentContext?.slice(-6) ?? [],
           }),
         });
@@ -326,86 +505,85 @@ export default function LiveVoiceOverlay({
       }
       stopTracks();
     };
-  }, [connectWebRtc, difficulty, languageHint, mode, recentContext, stopTracks]);
+  }, [connectWebRtc, difficulty, extraThinkingTime, languageHint, mode, recentContext, startMicMeter, stopTracks]);
 
   const toggleMute = () => {
     const next = !mutedRef.current;
     mutedRef.current = next;
     setMuted(next);
     sessionRef.current?.transport?.setAudioEnabled?.(!next);
-    if (!next && status === "listening") {
-      setStatus("listening");
-    }
   };
 
-  const hangUp = async (shouldScore: boolean) => {
-    if (endingRef.current) return;
-    endingRef.current = true;
-    setStatus("saving");
+  const hangUp = useCallback(
+    async (shouldScore: boolean) => {
+      if (endingRef.current) return;
+      endingRef.current = true;
+      setStatus("saving");
 
-    const active = sessionRef.current;
-    sessionRef.current = null;
-    if (active) {
-      try {
-        await Promise.race([
-          active.complete?.() ?? Promise.resolve(),
-          new Promise((resolve) => window.setTimeout(resolve, 1500)),
-        ]);
-      } catch {
+      const active = sessionRef.current;
+      sessionRef.current = null;
+      if (active) {
         try {
-          active.detach?.();
+          await Promise.race([
+            active.complete?.() ?? Promise.resolve(),
+            new Promise((resolve) => window.setTimeout(resolve, 1500)),
+          ]);
         } catch {
-          // Ignore detach error
+          try {
+            active.detach?.();
+          } catch {
+            // Ignore detach error
+          }
         }
       }
-    }
-    stopTracks();
+      stopTracks();
 
-    const turns = mergeCaptionTurns(captionsRef.current);
-    const hasUserTurn = turns.some((t) => t.role === "user");
-    if (turns.length === 0) {
-      onClose();
-      return;
-    }
-
-    try {
-      const saveRes = await api("/communication/live-save", {
-        method: "POST",
-        body: JSON.stringify({
-          mode,
-          difficulty,
-          language_hint: languageHint,
-          session_id: existingSessionId || null,
-          turns,
-        }),
-      });
-      if (!saveRes.ok) {
+      const turns = mergeCaptionTurns(captionsRef.current);
+      if (turns.length === 0) {
         onClose();
         return;
       }
-      const data = await saveRes.json();
-      onSaved({
-        session: data.session,
-        messages: Array.isArray(data.messages) ? data.messages : [],
-        shouldScore: shouldScore && hasUserTurn,
-      });
+
+      unsavedTurnsRef.current = turns;
+      await persistTurns(turns, shouldScore);
+    },
+    [onClose, persistTurns, stopTracks]
+  );
+
+  useEffect(() => {
+    hangUpRef.current = hangUp;
+  }, [hangUp]);
+
+  const handleCopyUnsaved = async () => {
+    const txt = unsavedTurnsRef.current
+      .map((t) => `${t.role === "user" ? "You" : "Coach"}: ${t.content}`)
+      .join("\n");
+    try {
+      await navigator.clipboard.writeText(txt);
+      setCopiedTranscript(true);
+      window.setTimeout(() => setCopiedTranscript(false), 1800);
     } catch {
-      onClose();
+      // Ignore copy failure
     }
   };
 
   const visibleCaptions = captions.slice(-4);
+  const nearCap = elapsedSec >= CALL_WARN_SEC && status !== "saving" && status !== "save_error";
   const statusLabel =
     status === "connecting"
       ? "Connecting live call..."
       : status === "reconnecting"
-      ? "Reconnecting..."
+      ? `Reconnecting (${reconnectCountRef.current}/${MAX_RECONNECT_ATTEMPTS})...`
       : status === "saving"
-      ? "Saving conversation..."
+      ? "Saving & reviewing phrasing..."
+      : status === "save_error"
+      ? "Could not save transcript"
       : status === "speaking"
       ? "Coach speaking (interrupt anytime)"
       : muted
       ? "Microphone muted"
+      : extraThinkingTime
+      ? "Listening calmly ? take your time"
       : "Listening ? just start talking";
 
   return (
@@ -416,27 +594,36 @@ export default function LiveVoiceOverlay({
       <div className="text-center">
         <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-purple-100">
           Live Voice &middot; {modeTitle}
+          {extraThinkingTime ? " \u00b7 Calm" : ""}
         </span>
         <p className="mt-2 font-mono text-sm text-purple-200/80">
           {status === "connecting" || status === "error" ? "\u2014:\u2014" : formatDuration(elapsedSec)}
         </p>
+        {nearCap && (
+          <p className="mt-1 text-[11px] font-semibold text-amber-300">
+            Call auto-saves at 15:00
+          </p>
+        )}
       </div>
 
-      {/* Center Animated Voice Orb + Rolling Live Captions */}
-      <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-8">
+      {/* Center Animated Voice Orb + Live Mic Level + Captions */}
+      <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-7">
         <div className="relative flex h-36 w-36 items-center justify-center">
           {(status === "speaking" || (status === "listening" && !muted)) && (
             <span
-              className={`absolute inset-0 rounded-full opacity-35 ${
-                status === "speaking"
-                  ? "animate-ping bg-fuchsia-400"
-                  : "animate-pulse bg-purple-400"
+              className={`absolute inset-0 rounded-full opacity-35 transition-transform duration-100 ${
+                status === "speaking" ? "animate-ping bg-fuchsia-400" : "bg-purple-400"
               }`}
+              style={
+                status === "listening" && !muted
+                  ? { transform: `scale(${1 + micLevel * 0.45})` }
+                  : undefined
+              }
             />
           )}
           <div
             className={`relative flex h-28 w-28 items-center justify-center rounded-full shadow-2xl transition-transform duration-300 ${
-              status === "error"
+              status === "error" || status === "save_error"
                 ? "bg-red-500/80"
                 : status === "speaking"
                 ? "scale-105 bg-gradient-to-br from-fuchsia-400 via-purple-500 to-indigo-500"
@@ -457,10 +644,19 @@ export default function LiveVoiceOverlay({
           </div>
         </div>
 
-        <div className="w-full space-y-2 text-center">
+        <div className="w-full space-y-2.5 text-center">
           <p className="text-sm font-semibold text-purple-100">{statusLabel}</p>
 
-          {status === "error" ? (
+          {status === "listening" && !muted && (
+            <div className="mx-auto flex h-1.5 w-28 overflow-hidden rounded-full bg-white/15">
+              <div
+                className="h-full rounded-full bg-emerald-300 transition-all duration-75"
+                style={{ width: `${Math.max(4, Math.round(micLevel * 100))}%` }}
+              />
+            </div>
+          )}
+
+          {status === "error" || status === "save_error" ? (
             <div className="mx-auto max-w-sm rounded-2xl border border-red-300/40 bg-red-950/60 px-4 py-3 text-xs leading-relaxed text-red-100">
               {errorMsg}
             </div>
@@ -491,8 +687,43 @@ export default function LiveVoiceOverlay({
       </div>
 
       {/* Bottom Call Controls */}
-      <div className="mx-auto flex w-full max-w-sm items-center justify-center gap-4">
-        {status === "error" ? (
+      <div className="mx-auto flex w-full max-w-sm items-start justify-center gap-5">
+        {status === "save_error" ? (
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => void persistTurns(unsavedTurnsRef.current, pendingScoreOnRetry)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white px-5 py-2.5 text-xs font-semibold text-[#2e1754] shadow-lg transition hover:bg-purple-50"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Retry Save
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleCopyUnsaved()}
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-white/20"
+            >
+              {copiedTranscript ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-300" />
+                  Copied
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" />
+                  Copy Transcript
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-full border border-white/20 px-4 py-2.5 text-xs font-semibold text-purple-200 hover:bg-white/10"
+            >
+              Close
+            </button>
+          </div>
+        ) : status === "error" ? (
           <button
             type="button"
             onClick={onClose}
@@ -502,40 +733,50 @@ export default function LiveVoiceOverlay({
           </button>
         ) : (
           <>
-            <button
-              type="button"
-              onClick={toggleMute}
-              disabled={status === "connecting" || status === "saving"}
-              aria-label={muted ? "Unmute microphone" : "Mute microphone"}
-              className={`flex h-14 w-14 items-center justify-center rounded-full border transition disabled:opacity-45 ${
-                muted
-                  ? "border-white/20 bg-white text-[#1e1136]"
-                  : "border-white/25 bg-white/15 text-white hover:bg-white/25"
-              }`}
-            >
-              {muted ? <MicOff className="h-6 w-6" /> : <Mic className="h-6 w-6" />}
-            </button>
+            <div className="flex flex-col items-center gap-1.5">
+              <button
+                type="button"
+                onClick={toggleMute}
+                disabled={status === "connecting" || status === "saving"}
+                aria-label={muted ? "Unmute microphone" : "Mute microphone"}
+                className={`flex h-14 w-14 items-center justify-center rounded-full border transition disabled:opacity-45 ${
+                  muted
+                    ? "border-white/20 bg-white text-[#1e1136]"
+                    : "border-white/25 bg-white/15 text-white hover:bg-white/25"
+                }`}
+              >
+                {muted ? <MicOff className="h-6 w-6" /> : <Mic className="h-6 w-6" />}
+              </button>
+              <span className="text-[11px] font-medium text-purple-200/90">
+                {muted ? "Unmute" : "Mute"}
+              </span>
+            </div>
 
-            <button
-              type="button"
-              onClick={() => void hangUp(false)}
-              disabled={status === "saving"}
-              aria-label="End call"
-              className="flex h-16 w-16 items-center justify-center rounded-full bg-red-600 text-white shadow-xl transition hover:bg-red-700 disabled:opacity-50"
-            >
-              <PhoneOff className="h-7 w-7" />
-            </button>
+            <div className="flex flex-col items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void hangUp(false)}
+                disabled={status === "saving"}
+                aria-label="End call"
+                className="flex h-16 w-16 items-center justify-center rounded-full bg-red-600 text-white shadow-xl transition hover:bg-red-700 disabled:opacity-50"
+              >
+                <PhoneOff className="h-7 w-7" />
+              </button>
+              <span className="text-[11px] font-medium text-purple-200/90">End</span>
+            </div>
 
-            <button
-              type="button"
-              onClick={() => void hangUp(true)}
-              disabled={status === "saving" || !captions.some((c) => c.role === "user")}
-              aria-label="End call and score"
-              title="End & Score"
-              className="flex h-14 w-14 items-center justify-center rounded-full border border-emerald-300/40 bg-emerald-600/90 text-white transition hover:bg-emerald-600 disabled:opacity-35"
-            >
-              <Award className="h-6 w-6" />
-            </button>
+            <div className="flex flex-col items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void hangUp(true)}
+                disabled={status === "saving" || !captions.some((c) => c.role === "user")}
+                aria-label="End call and score"
+                className="flex h-14 w-14 items-center justify-center rounded-full border border-emerald-300/40 bg-emerald-600/90 text-white transition hover:bg-emerald-600 disabled:opacity-35"
+              >
+                <Award className="h-6 w-6" />
+              </button>
+              <span className="text-[11px] font-medium text-purple-200/90">End &amp; Score</span>
+            </div>
           </>
         )}
       </div>
