@@ -4,14 +4,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   Award,
+  Check,
   CheckCircle2,
   ChevronDown,
+  Copy,
   Lightbulb,
   Loader2,
   Menu,
   MessageSquare,
   Mic,
   MicOff,
+  Pencil,
   Play,
   Plus,
   Send,
@@ -324,6 +327,12 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   const [speechRate, setSpeechRate] = useState<number>(1.0);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
 
+  // Message tap/long-press actions (Copy & Edit)
+  const [selectedMsgId, setSelectedMsgId] = useState<string | null>(null);
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+  const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState("");
+
   // Busy & errors
   const [busyKey, setBusyKey] = useState("");
   const [error, setError] = useState("");
@@ -333,6 +342,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   const recordStartRef = useRef<number | null>(null);
   const recordedDurationRef = useRef<number | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const speakTimerRef = useRef<number | null>(null);
 
@@ -524,6 +534,9 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     setDrawerOpen(false);
     setDraft("");
     setInterimText("");
+    setSelectedMsgId(null);
+    setEditingMsgId(null);
+    setEditDraft("");
     recordedDurationRef.current = null;
 
     const openerMsg: CommMessage = {
@@ -556,6 +569,9 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     setBannerOpen(false);
     setDrawerOpen(false);
     setShowSuggestions(false);
+    setSelectedMsgId(null);
+    setEditingMsgId(null);
+    setEditDraft("");
     setError("");
     refreshInBackground(false);
   };
@@ -673,6 +689,9 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       setBannerOpen(false);
       setDrawerOpen(false);
       setDraft("");
+      setSelectedMsgId(null);
+      setEditingMsgId(null);
+      setEditDraft("");
       recordedDurationRef.current = null;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load conversation.");
@@ -789,6 +808,135 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       setMessages((prev) => prev.filter((m) => m.id !== tempId));
       setDraft(combined);
       setError(e instanceof Error ? e.message : "Failed to send response.");
+    } finally {
+      setBusyKey("");
+    }
+  }
+
+  const clearLongPress = useCallback(() => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  }, []);
+
+  const handleCopyMessage = useCallback(async (msgId: string, text: string) => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      setCopiedMsgId(msgId);
+      window.setTimeout(() => {
+        setCopiedMsgId((curr) => (curr === msgId ? null : curr));
+      }, 1500);
+    } catch {
+      setError("Could not copy message to clipboard.");
+    }
+  }, []);
+
+  const startEditingMessage = (msg: CommMessage) => {
+    if (isRecording) stopRecording();
+    stopSpeaking();
+    setSelectedMsgId(null);
+    setEditingMsgId(msg.id);
+    setEditDraft(msg.content);
+    setError("");
+  };
+
+  const cancelEditingMessage = () => {
+    setEditingMsgId(null);
+    setEditDraft("");
+  };
+
+  async function handleSaveEdit(msg: CommMessage) {
+    if (!activeSession || !activeMode) return;
+    const cleaned = editDraft.trim();
+    if (cleaned.length < 2) {
+      setError("Please enter at least a short sentence.");
+      return;
+    }
+
+    const targetIdx = messages.findIndex((m) => m.id === msg.id);
+    if (targetIdx === -1) return;
+
+    const prevMessages = messages;
+    const tempId = `temp-edit-${Date.now()}`;
+    const optimisticMsg: CommMessage = {
+      id: tempId,
+      session_id: activeSession.id,
+      role: "user",
+      content: cleaned,
+      word_count: cleaned.split(/\s+/).filter(Boolean).length,
+      pending: true,
+    };
+
+    // Optimistic UI: keep messages above, replace edited message, drop everything below
+    setMessages([...messages.slice(0, targetIdx), optimisticMsg]);
+    setEditingMsgId(null);
+    setEditDraft("");
+    setSelectedMsgId(null);
+    setBannerOpen(false);
+    setBusyKey("turn");
+    setError("");
+    stopSpeaking();
+    if (autoSpeak && ttsSupported) {
+      unlockSpeech();
+    }
+
+    try {
+      const res = await api(
+        `/communication/sessions/${activeSession.id}/messages/${msg.id}/edit`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            content: cleaned,
+            language_hint: languageHint,
+            difficulty,
+          }),
+        }
+      );
+      if (!res.ok) {
+        throw new Error(await readErrorMessage(res, `Edit failed (${res.status})`));
+      }
+      const data = await res.json();
+
+      if (data.scenario) {
+        setActiveSession((curr) => (curr ? { ...curr, scenario: data.scenario } : curr));
+      }
+
+      setMessages((prev) => {
+        const withoutTemp = prev.filter((m) => m.id !== tempId);
+        const added: CommMessage[] = [];
+        if (data.user_message) {
+          added.push(data.user_message);
+        } else {
+          added.push({ ...optimisticMsg, pending: false, correction_json: data.feedback });
+        }
+        if (data.assistant_message) {
+          added.push(data.assistant_message);
+        }
+        return [...withoutTemp, ...added];
+      });
+
+      if (autoSpeak && ttsSupported && data.assistant_message?.content) {
+        speakText(data.assistant_message.content, data.assistant_message.id);
+      }
+
+      refreshInBackground(false);
+    } catch (e) {
+      setMessages(prevMessages);
+      setEditingMsgId(msg.id);
+      setEditDraft(cleaned);
+      setError(e instanceof Error ? e.message : "Could not edit and resend message.");
     } finally {
       setBusyKey("");
     }
@@ -1330,15 +1478,125 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                   );
                 }
 
+                const isEditing = editingMsgId === msg.id;
+                const isSelected = selectedMsgId === msg.id;
+                const canEdit = Boolean(activeSession && !isCompleted && !msg.pending && busyKey !== "turn");
+
                 return (
                   <div key={msg.id} className="flex flex-col items-end space-y-2">
-                    <div
-                      className={`max-w-[92%] rounded-2xl bg-[#5b21b6] px-4 py-3 text-[15px] leading-relaxed text-white sm:max-w-[82%] ${
-                        msg.pending ? "opacity-80" : ""
-                      }`}
-                    >
-                      <p className="whitespace-pre-wrap">{msg.content}</p>
-                    </div>
+                    {isEditing ? (
+                      <div className="w-full max-w-[95%] rounded-2xl border-2 border-[#5b21b6] bg-white p-3 shadow-sm sm:max-w-[84%]">
+                        <textarea
+                          value={editDraft}
+                          onChange={(e) => setEditDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && !e.shiftKey) {
+                              e.preventDefault();
+                              if (busyKey !== "turn") handleSaveEdit(msg);
+                            } else if (e.key === "Escape") {
+                              cancelEditingMessage();
+                            }
+                          }}
+                          rows={3}
+                          autoFocus
+                          className="w-full resize-none rounded-xl border border-purple-200 bg-purple-50/30 px-3 py-2 text-sm text-zinc-800 outline-none focus:border-[#5b21b6] focus:bg-white"
+                        />
+                        <div className="mt-2 flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-zinc-500">
+                            Resending replaces messages below this point.
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={cancelEditingMessage}
+                              className="rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-600 hover:bg-zinc-50"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSaveEdit(msg)}
+                              disabled={busyKey === "turn" || editDraft.trim().length < 2}
+                              className="inline-flex items-center gap-1 rounded-xl bg-[#5b21b6] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#4c1d95] disabled:opacity-45"
+                            >
+                              <Send className="h-3 w-3" />
+                              Save &amp; Send
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => {
+                            if (msg.pending) return;
+                            setSelectedMsgId((curr) => (curr === msg.id ? null : msg.id));
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              if (!msg.pending) {
+                                setSelectedMsgId((curr) => (curr === msg.id ? null : msg.id));
+                              }
+                            }
+                          }}
+                          onTouchStart={() => {
+                            if (msg.pending) return;
+                            clearLongPress();
+                            longPressTimerRef.current = window.setTimeout(() => {
+                              setSelectedMsgId(msg.id);
+                            }, 380);
+                          }}
+                          onTouchEnd={clearLongPress}
+                          onTouchMove={clearLongPress}
+                          onContextMenu={(e) => {
+                            if (msg.pending) return;
+                            e.preventDefault();
+                            setSelectedMsgId(msg.id);
+                          }}
+                          className={`max-w-[92%] cursor-pointer select-text rounded-2xl bg-[#5b21b6] px-4 py-3 text-[15px] leading-relaxed text-white transition active:scale-[0.99] sm:max-w-[82%] ${
+                            msg.pending ? "opacity-80" : ""
+                          } ${isSelected ? "ring-2 ring-purple-300 ring-offset-1" : ""}`}
+                        >
+                          <p className="whitespace-pre-wrap">{msg.content}</p>
+                        </div>
+
+                        {isSelected && !msg.pending && (
+                          <div className="flex items-center gap-1.5 rounded-full border border-purple-200 bg-white px-2 py-1 shadow-sm">
+                            <button
+                              type="button"
+                              onClick={() => handleCopyMessage(msg.id, msg.content)}
+                              className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-zinc-700 transition hover:bg-purple-50 hover:text-[#5b21b6]"
+                            >
+                              {copiedMsgId === msg.id ? (
+                                <>
+                                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                  <span className="text-emerald-700">Copied</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-3.5 w-3.5" />
+                                  <span>Copy</span>
+                                </>
+                              )}
+                            </button>
+
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={() => startEditingMessage(msg)}
+                                className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-[#5b21b6] transition hover:bg-purple-50"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                                <span>Edit</span>
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </>
+                    )}
 
                     {!msg.pending && (
                       <div className="w-full rounded-2xl border border-purple-100 bg-purple-50/45 p-3 text-xs sm:max-w-[88%]">
