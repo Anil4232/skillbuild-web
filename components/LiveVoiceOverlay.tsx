@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GoogleGenAI, InteractionWebRTCTransport } from "@google/genai";
 import {
-  Award,
   Check,
   Copy,
   Loader2,
   Mic,
   MicOff,
+  Pause,
   PhoneOff,
+  Play,
   RotateCcw,
   Volume2,
 } from "lucide-react";
@@ -32,6 +33,7 @@ type CallStatus =
   | "connecting"
   | "listening"
   | "speaking"
+  | "paused"
   | "reconnecting"
   | "saving"
   | "save_error"
@@ -118,7 +120,6 @@ export default function LiveVoiceOverlay({
   const [captions, setCaptions] = useState<CaptionRow[]>([]);
   const [micLevel, setMicLevel] = useState(0);
   const [copiedTranscript, setCopiedTranscript] = useState(false);
-  const [pendingScoreOnRetry, setPendingScoreOnRetry] = useState(false);
 
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -128,12 +129,13 @@ export default function LiveVoiceOverlay({
   const captionsRef = useRef<CaptionRow[]>([]);
   const unsavedTurnsRef = useRef<LiveTurn[]>([]);
   const endingRef = useRef(false);
+  const pausedRef = useRef(false);
   const startedRef = useRef(false);
   const mutedRef = useRef(false);
   const reconnectCountRef = useRef(0);
   const interactionIdRef = useRef<string | null>(null);
   const authTokenRef = useRef<string | null>(null);
-  const hangUpRef = useRef<((shouldScore: boolean) => Promise<void>) | null>(null);
+  const hangUpRef = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
     captionsRef.current = captions;
@@ -172,7 +174,7 @@ export default function LiveVoiceOverlay({
       const data = new Uint8Array(analyser.frequencyBinCount);
       const tick = () => {
         if (endingRef.current) return;
-        if (mutedRef.current) {
+        if (mutedRef.current || pausedRef.current) {
           setMicLevel(0);
         } else {
           analyser.getByteTimeDomainData(data);
@@ -203,10 +205,12 @@ export default function LiveVoiceOverlay({
     }
   }, [stopMeter]);
 
-  // Call duration timer + 15-minute soft cap
+  // Active call duration timer (pauses while call is paused) + 15-minute soft cap
   useEffect(() => {
     if (
       status === "connecting" ||
+      status === "paused" ||
+      status === "reconnecting" ||
       status === "error" ||
       status === "saving" ||
       status === "save_error"
@@ -217,7 +221,7 @@ export default function LiveVoiceOverlay({
       setElapsedSec((prev) => {
         const next = prev + 1;
         if (next >= CALL_MAX_SEC && !endingRef.current) {
-          void hangUpRef.current?.(false);
+          void hangUpRef.current?.();
         }
         return next;
       });
@@ -226,10 +230,9 @@ export default function LiveVoiceOverlay({
   }, [status]);
 
   const persistTurns = useCallback(
-    async (turns: LiveTurn[], shouldScore: boolean) => {
+    async (turns: LiveTurn[]) => {
       setStatus("saving");
       setErrorMsg("");
-      setPendingScoreOnRetry(shouldScore);
 
       try {
         window.localStorage.setItem(
@@ -240,7 +243,7 @@ export default function LiveVoiceOverlay({
             language_hint: languageHint,
             session_id: existingSessionId || null,
             turns,
-            shouldScore,
+            shouldScore: false,
             savedAt: Date.now(),
           })
         );
@@ -270,11 +273,10 @@ export default function LiveVoiceOverlay({
         } catch {
           // Ignore storage errors
         }
-        const hasUserTurn = turns.some((t) => t.role === "user");
         onSaved({
           session: data.session,
           messages: Array.isArray(data.messages) ? data.messages : [],
-          shouldScore: shouldScore && hasUserTurn,
+          shouldScore: false,
         });
       } catch (e) {
         const msg =
@@ -311,99 +313,114 @@ export default function LiveVoiceOverlay({
       { timeout_ms: 30_000 }
     )) as unknown as LiveSessionLike;
 
+    if (endingRef.current || pausedRef.current) {
+      try {
+        session.detach?.();
+      } catch {
+        // Ignore detach errors
+      }
+      return;
+    }
+
     sessionRef.current = session;
     session.transport?.setAudioEnabled?.(!mutedRef.current);
+    audioEl.muted = false;
     audioEl.play().catch(() => {});
     reconnectCountRef.current = 0;
     setStatus("listening");
 
     let needsReconnect = false;
 
-    for await (const rawEvent of session.receive()) {
-      if (endingRef.current) break;
-      const ev = rawEvent as Record<string, unknown>;
-      const eventType = typeof ev?.event_type === "string" ? ev.event_type : "";
+    try {
+      for await (const rawEvent of session.receive()) {
+        if (endingRef.current || pausedRef.current) break;
+        const ev = rawEvent as Record<string, unknown>;
+        const eventType = typeof ev?.event_type === "string" ? ev.event_type : "";
 
-      if (eventType === "output.transcript.start") {
-        const tid = String(ev.transcript_id || `t-${Date.now()}`);
-        const role: "user" | "assistant" = ev.source === "user" ? "user" : "assistant";
-        if (role === "assistant") setStatus("speaking");
-        setCaptions((prev) => {
-          if (prev.some((c) => c.id === tid)) return prev;
-          return [...prev, { id: tid, role, text: "", interim: "", done: false }];
-        });
-      } else if (eventType === "output.transcript.delta") {
-        const tid = String(ev.transcript_id || "");
-        const role: "user" | "assistant" = ev.source === "user" ? "user" : "assistant";
-        const text = typeof ev.text === "string" ? ev.text : "";
-        const isInterim = ev.transcription_type === "interim";
-        if (!tid || !text) continue;
-        if (role === "assistant") setStatus("speaking");
-        setCaptions((prev) => {
-          const exists = prev.some((c) => c.id === tid);
-          if (!exists) {
-            return [
-              ...prev,
-              {
-                id: tid,
-                role,
-                text: isInterim ? "" : text,
-                interim: isInterim ? text : "",
-                done: false,
-              },
-            ];
-          }
-          return prev.map((c) => {
-            if (c.id !== tid) return c;
-            if (isInterim) return { ...c, interim: text };
-            return { ...c, text: `${c.text}${text}`, interim: "" };
+        if (eventType === "output.transcript.start") {
+          const tid = String(ev.transcript_id || `t-${Date.now()}`);
+          const role: "user" | "assistant" = ev.source === "user" ? "user" : "assistant";
+          if (role === "assistant") setStatus("speaking");
+          setCaptions((prev) => {
+            if (prev.some((c) => c.id === tid)) return prev;
+            return [...prev, { id: tid, role, text: "", interim: "", done: false }];
           });
-        });
-      } else if (eventType === "output.transcript.stop") {
-        const tid = String(ev.transcript_id || "");
-        if (!tid) continue;
-        setCaptions((prev) =>
-          prev.map((c) => (c.id === tid ? { ...c, interim: "", done: true } : c))
-        );
-      } else if (eventType === "output.interrupted") {
-        setStatus("listening");
-        setCaptions((prev) =>
-          prev.map((c) =>
-            c.role === "assistant" && !c.done ? { ...c, interim: "", done: true } : c
-          )
-        );
-      } else if (eventType === "interaction.status_update") {
-        const nextSt = ev.status;
-        if (nextSt === "idle") {
+        } else if (eventType === "output.transcript.delta") {
+          const tid = String(ev.transcript_id || "");
+          const role: "user" | "assistant" = ev.source === "user" ? "user" : "assistant";
+          const text = typeof ev.text === "string" ? ev.text : "";
+          const isInterim = ev.transcription_type === "interim";
+          if (!tid || !text) continue;
+          if (role === "assistant") setStatus("speaking");
+          setCaptions((prev) => {
+            const exists = prev.some((c) => c.id === tid);
+            if (!exists) {
+              return [
+                ...prev,
+                {
+                  id: tid,
+                  role,
+                  text: isInterim ? "" : text,
+                  interim: isInterim ? text : "",
+                  done: false,
+                },
+              ];
+            }
+            return prev.map((c) => {
+              if (c.id !== tid) return c;
+              if (isInterim) return { ...c, interim: text };
+              return { ...c, text: `${c.text}${text}`, interim: "" };
+            });
+          });
+        } else if (eventType === "output.transcript.stop") {
+          const tid = String(ev.transcript_id || "");
+          if (!tid) continue;
+          setCaptions((prev) =>
+            prev.map((c) => (c.id === tid ? { ...c, interim: "", done: true } : c))
+          );
+        } else if (eventType === "output.interrupted") {
           setStatus("listening");
-        } else if (nextSt === "in_progress") {
-          setStatus((curr) => (curr === "listening" ? "speaking" : curr));
+          setCaptions((prev) =>
+            prev.map((c) =>
+              c.role === "assistant" && !c.done ? { ...c, interim: "", done: true } : c
+            )
+          );
+        } else if (eventType === "interaction.status_update") {
+          const nextSt = ev.status;
+          if (nextSt === "idle") {
+            setStatus("listening");
+          } else if (nextSt === "in_progress") {
+            setStatus((curr) => (curr === "listening" ? "speaking" : curr));
+          }
+        } else if (eventType === "interaction.requires_reconnection") {
+          needsReconnect = true;
+          break;
+        } else if (eventType === "error") {
+          const errObj = ev.error as Record<string, unknown> | undefined;
+          const msg =
+            typeof errObj?.message === "string"
+              ? errObj.message
+              : "Live voice connection encountered an error.";
+          if (!endingRef.current && !pausedRef.current) {
+            setErrorMsg(msg);
+            setStatus("error");
+          }
+          break;
         }
-      } else if (eventType === "interaction.requires_reconnection") {
-        needsReconnect = true;
-        break;
-      } else if (eventType === "error") {
-        const errObj = ev.error as Record<string, unknown> | undefined;
-        const msg =
-          typeof errObj?.message === "string"
-            ? errObj.message
-            : "Live voice connection encountered an error.";
-        if (!endingRef.current) {
-          setErrorMsg(msg);
-          setStatus("error");
-        }
-        break;
       }
+    } catch (err) {
+      if (endingRef.current || pausedRef.current) return;
+      throw err;
     }
 
-    if (needsReconnect && !endingRef.current) {
+    if (needsReconnect && !endingRef.current && !pausedRef.current) {
       if (reconnectCountRef.current >= MAX_RECONNECT_ATTEMPTS) {
         const turns = mergeCaptionTurns(captionsRef.current);
         if (turns.length > 0) {
           unsavedTurnsRef.current = turns;
           endingRef.current = true;
           stopTracks();
-          await persistTurns(turns, false);
+          await persistTurns(turns);
         } else {
           setErrorMsg("Live connection dropped repeatedly. Please check your network and try again.");
           setStatus("error");
@@ -420,8 +437,25 @@ export default function LiveVoiceOverlay({
       }
       sessionRef.current = null;
       await new Promise((resolve) => window.setTimeout(resolve, delayMs));
-      if (!endingRef.current) {
-        await connectWebRtc();
+      if (!endingRef.current && !pausedRef.current) {
+        try {
+          await connectWebRtc();
+        } catch (err) {
+          if (endingRef.current || pausedRef.current) return;
+          const turns = mergeCaptionTurns(captionsRef.current);
+          const msg =
+            err instanceof Error ? err.message : "Could not reconnect live voice call.";
+          if (turns.length > 0) {
+            unsavedTurnsRef.current = turns;
+            endingRef.current = true;
+            stopTracks();
+            setErrorMsg(`${msg} Your transcript is ready to save below.`);
+            setStatus("save_error");
+          } else {
+            setErrorMsg(msg);
+            setStatus("error");
+          }
+        }
       }
     }
   }, [persistTurns, stopTracks]);
@@ -491,6 +525,7 @@ export default function LiveVoiceOverlay({
 
     return () => {
       endingRef.current = true;
+      pausedRef.current = false;
       const active = sessionRef.current;
       sessionRef.current = null;
       if (active) {
@@ -511,41 +546,113 @@ export default function LiveVoiceOverlay({
     sessionRef.current?.transport?.setAudioEnabled?.(!next);
   };
 
-  const hangUp = useCallback(
-    async (shouldScore: boolean) => {
-      if (endingRef.current) return;
-      endingRef.current = true;
-      setStatus("saving");
+  const togglePause = useCallback(async () => {
+    if (
+      endingRef.current ||
+      status === "connecting" ||
+      status === "reconnecting" ||
+      status === "saving"
+    ) {
+      return;
+    }
+
+    if (!pausedRef.current) {
+      pausedRef.current = true;
+      setStatus("paused");
+      setMicLevel(0);
+
+      // Keep MediaStream tracks alive for clean WebRTC resume; disable capture while paused
+      mediaStreamRef.current?.getAudioTracks().forEach((track) => {
+        track.enabled = false;
+      });
+      if (remoteAudioRef.current) {
+        remoteAudioRef.current.muted = true;
+        remoteAudioRef.current.pause();
+      }
+      setCaptions((prev) =>
+        prev.map((c) => (!c.done ? { ...c, interim: "", done: true } : c))
+      );
 
       const active = sessionRef.current;
       sessionRef.current = null;
       if (active) {
         try {
-          await Promise.race([
-            active.complete?.() ?? Promise.resolve(),
-            new Promise((resolve) => window.setTimeout(resolve, 1500)),
-          ]);
+          active.detach?.();
         } catch {
-          try {
-            active.detach?.();
-          } catch {
-            // Ignore detach error
-          }
+          // Ignore detach error
         }
       }
-      stopTracks();
+      return;
+    }
 
+    // Resume call on the same interaction_id using reusable ephemeral auth_token
+    pausedRef.current = false;
+    setStatus("reconnecting");
+    setErrorMsg("");
+
+    mediaStreamRef.current?.getAudioTracks().forEach((track) => {
+      track.enabled = !mutedRef.current;
+    });
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.muted = false;
+      remoteAudioRef.current.play().catch(() => {});
+    }
+
+    try {
+      await connectWebRtc();
+    } catch (e) {
+      if (endingRef.current || pausedRef.current) return;
       const turns = mergeCaptionTurns(captionsRef.current);
-      if (turns.length === 0) {
-        onClose();
-        return;
+      const raw = e instanceof Error ? e.message : "Could not resume live call.";
+      if (turns.length > 0) {
+        unsavedTurnsRef.current = turns;
+        endingRef.current = true;
+        stopTracks();
+        setErrorMsg(
+          `${raw} (The paused session may have expired.) You can save your transcript below.`
+        );
+        setStatus("save_error");
+      } else {
+        stopTracks();
+        setErrorMsg(raw);
+        setStatus("error");
       }
+    }
+  }, [connectWebRtc, status, stopTracks]);
 
-      unsavedTurnsRef.current = turns;
-      await persistTurns(turns, shouldScore);
-    },
-    [onClose, persistTurns, stopTracks]
-  );
+  const hangUp = useCallback(async () => {
+    if (endingRef.current) return;
+    endingRef.current = true;
+    pausedRef.current = false;
+    setStatus("saving");
+
+    const active = sessionRef.current;
+    sessionRef.current = null;
+    if (active) {
+      try {
+        await Promise.race([
+          active.complete?.() ?? Promise.resolve(),
+          new Promise((resolve) => window.setTimeout(resolve, 1500)),
+        ]);
+      } catch {
+        try {
+          active.detach?.();
+        } catch {
+          // Ignore detach error
+        }
+      }
+    }
+    stopTracks();
+
+    const turns = mergeCaptionTurns(captionsRef.current);
+    if (turns.length === 0) {
+      onClose();
+      return;
+    }
+
+    unsavedTurnsRef.current = turns;
+    await persistTurns(turns);
+  }, [onClose, persistTurns, stopTracks]);
 
   useEffect(() => {
     hangUpRef.current = hangUp;
@@ -564,13 +671,19 @@ export default function LiveVoiceOverlay({
     }
   };
 
+  const isPaused = status === "paused";
+  const isBusy = status === "connecting" || status === "reconnecting" || status === "saving";
   const visibleCaptions = captions.slice(-4);
   const nearCap = elapsedSec >= CALL_WARN_SEC && status !== "saving" && status !== "save_error";
   const statusLabel =
     status === "connecting"
       ? "Connecting live call..."
       : status === "reconnecting"
-      ? `Reconnecting (${reconnectCountRef.current}/${MAX_RECONNECT_ATTEMPTS})...`
+      ? reconnectCountRef.current > 0
+        ? `Reconnecting (${reconnectCountRef.current}/${MAX_RECONNECT_ATTEMPTS})...`
+        : "Resuming call..."
+      : status === "paused"
+      ? "Call paused ? tap Resume to continue"
       : status === "saving"
       ? "Saving & reviewing phrasing..."
       : status === "save_error"
@@ -589,6 +702,7 @@ export default function LiveVoiceOverlay({
       <div className="text-center">
         <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-purple-100">
           Live Voice &middot; {modeTitle}
+          {isPaused ? " \u00b7 Paused" : ""}
         </span>
         <p className="mt-2 font-mono text-sm text-purple-200/80">
           {status === "connecting" || status === "error" ? "\u2014:\u2014" : formatDuration(elapsedSec)}
@@ -619,6 +733,8 @@ export default function LiveVoiceOverlay({
             className={`relative flex h-28 w-28 items-center justify-center rounded-full shadow-2xl transition-transform duration-300 ${
               status === "error" || status === "save_error"
                 ? "bg-red-500/80"
+                : isPaused
+                ? "bg-amber-500/85"
                 : status === "speaking"
                 ? "scale-105 bg-gradient-to-br from-fuchsia-400 via-purple-500 to-indigo-500"
                 : muted
@@ -626,8 +742,10 @@ export default function LiveVoiceOverlay({
                 : "bg-gradient-to-br from-purple-400 via-violet-600 to-indigo-600"
             }`}
           >
-            {status === "connecting" || status === "reconnecting" || status === "saving" ? (
+            {isBusy ? (
               <Loader2 className="h-10 w-10 animate-spin text-white" />
+            ) : isPaused ? (
+              <Pause className="h-10 w-10 text-white" />
             ) : status === "speaking" ? (
               <Volume2 className="h-10 w-10 text-white" />
             ) : muted ? (
@@ -680,13 +798,13 @@ export default function LiveVoiceOverlay({
         </div>
       </div>
 
-      {/* Bottom Call Controls */}
+      {/* Bottom Call Controls: [Mute] [End] [Pause/Resume] */}
       <div className="mx-auto flex w-full max-w-sm items-start justify-center gap-5">
         {status === "save_error" ? (
           <div className="flex flex-wrap items-center justify-center gap-2.5">
             <button
               type="button"
-              onClick={() => void persistTurns(unsavedTurnsRef.current, pendingScoreOnRetry)}
+              onClick={() => void persistTurns(unsavedTurnsRef.current)}
               className="inline-flex items-center gap-1.5 rounded-full bg-white px-5 py-2.5 text-xs font-semibold text-[#2e1754] shadow-lg transition hover:bg-purple-50"
             >
               <RotateCcw className="h-3.5 w-3.5" />
@@ -731,7 +849,7 @@ export default function LiveVoiceOverlay({
               <button
                 type="button"
                 onClick={toggleMute}
-                disabled={status === "connecting" || status === "saving"}
+                disabled={isBusy || isPaused}
                 aria-label={muted ? "Unmute microphone" : "Mute microphone"}
                 className={`flex h-14 w-14 items-center justify-center rounded-full border transition disabled:opacity-45 ${
                   muted
@@ -749,7 +867,7 @@ export default function LiveVoiceOverlay({
             <div className="flex flex-col items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => void hangUp(false)}
+                onClick={() => void hangUp()}
                 disabled={status === "saving"}
                 aria-label="End call"
                 className="flex h-16 w-16 items-center justify-center rounded-full bg-red-600 text-white shadow-xl transition hover:bg-red-700 disabled:opacity-50"
@@ -762,14 +880,20 @@ export default function LiveVoiceOverlay({
             <div className="flex flex-col items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => void hangUp(true)}
-                disabled={status === "saving" || !captions.some((c) => c.role === "user")}
-                aria-label="End call and score"
-                className="flex h-14 w-14 items-center justify-center rounded-full border border-emerald-300/40 bg-emerald-600/90 text-white transition hover:bg-emerald-600 disabled:opacity-35"
+                onClick={() => void togglePause()}
+                disabled={isBusy}
+                aria-label={isPaused ? "Resume call" : "Pause call"}
+                className={`flex h-14 w-14 items-center justify-center rounded-full border transition disabled:opacity-45 ${
+                  isPaused
+                    ? "border-white/20 bg-white text-[#1e1136]"
+                    : "border-white/25 bg-white/15 text-white hover:bg-white/25"
+                }`}
               >
-                <Award className="h-6 w-6" />
+                {isPaused ? <Play className="h-6 w-6" /> : <Pause className="h-6 w-6" />}
               </button>
-              <span className="text-[11px] font-medium text-purple-200/90">End &amp; Score</span>
+              <span className="text-[11px] font-medium text-purple-200/90">
+                {isPaused ? "Resume" : "Pause"}
+              </span>
             </div>
           </>
         )}
