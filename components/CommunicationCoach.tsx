@@ -27,6 +27,7 @@ import {
   Wand2,
   X,
 } from "lucide-react";
+import LiveVoiceOverlay from "@/components/LiveVoiceOverlay";
 import { api } from "@/lib/api";
 
 type CommMode = "conversation" | "gd" | "viva" | "polisher";
@@ -335,6 +336,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   // Busy & errors
   const [busyKey, setBusyKey] = useState("");
   const [error, setError] = useState("");
+  const [liveCallOpen, setLiveCallOpen] = useState(false);
 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const baseDraftRef = useRef<string>("");
@@ -980,6 +982,50 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       setError(e instanceof Error ? e.message : "Could not edit and resend message.");
     } finally {
       setBusyKey("");
+    }
+  }
+
+  async function handleLiveCallSaved(payload: {
+    session: Record<string, unknown>;
+    messages: Record<string, unknown>[];
+    shouldScore: boolean;
+  }) {
+    setLiveCallOpen(false);
+    const savedSession = payload.session as unknown as CommSession;
+    const savedMsgs = payload.messages as unknown as CommMessage[];
+
+    setActiveSession(savedSession);
+    if (savedMsgs.length > 0) {
+      setMessages((prev) => {
+        if (prev.length === 1 && prev[0]?.model === "opener" && !activeSession) {
+          return savedMsgs;
+        }
+        return [...prev, ...savedMsgs];
+      });
+    }
+    refreshInBackground(false);
+
+    if (payload.shouldScore && savedSession?.id) {
+      setBusyKey("finish");
+      setError("");
+      try {
+        const res = await api(`/communication/sessions/${savedSession.id}/finish`, {
+          method: "POST",
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setActiveSession(data.session);
+          setScorecard(data.scorecard);
+          setShowTranscript(false);
+          refreshInBackground(false);
+        } else {
+          setError(await readErrorMessage(res, "Call saved, but scoring failed. Tap Finish in the top menu to retry."));
+        }
+      } catch {
+        setError("Call saved, but scoring failed. Tap Finish in the top menu to retry.");
+      } finally {
+        setBusyKey("");
+      }
     }
   }
 
@@ -1679,6 +1725,22 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
           </div>
         )}
 
+        {liveCallOpen && (
+          <LiveVoiceOverlay
+            mode={activeMode}
+            modeTitle={modeTitle}
+            difficulty={difficulty}
+            languageHint={languageHint}
+            existingSessionId={activeSession?.id ?? null}
+            recentContext={messages
+              .filter((m) => !m.pending && m.model !== "opener")
+              .slice(-6)
+              .map((m) => ({ role: m.role, content: m.content }))}
+            onClose={() => setLiveCallOpen(false)}
+            onSaved={(payload) => void handleLiveCallSaved(payload)}
+          />
+        )}
+
         {/* COMPACT FULL-WIDTH BOTTOM COMPOSER (Type + Speak + Send) */}
         {!isCompleted && (
           <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-purple-200/80 bg-white/95 px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur lg:sticky lg:z-20 lg:px-6 lg:py-3">
@@ -1763,10 +1825,16 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                 {/* sb-composer-actions */}
                 <div className="flex items-center justify-end gap-2">
 
-                {speechSupported && (
+                {
                   <button
                     type="button"
-                    onClick={toggleRecording}
+                    onClick={() => {
+                      if (isRecording) stopRecording();
+                      stopSpeaking();
+                      setBannerOpen(false);
+                      setError("");
+                      setLiveCallOpen(true);
+                    }}
                     disabled={busyKey === "turn"}
                     aria-label={isRecording ? "Stop speaking" : "Speak"}
                     className={`inline-flex h-9 shrink-0 items-center gap-1 rounded-xl px-3 text-xs font-semibold transition ${
@@ -1778,7 +1846,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                     {isRecording ? <MicOff className="h-4 w-4"/> : <Mic className="h-4 w-4"/>}
                     <span>{isRecording ? "Stop" : "Speak"}</span>
                   </button>
-                )}
+                }
 
                 <button
                   type="button"
