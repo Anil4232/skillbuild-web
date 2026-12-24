@@ -331,7 +331,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   const [selectedMsgId, setSelectedMsgId] = useState<string | null>(null);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
-  const [editDraft, setEditDraft] = useState("");
 
   // Busy & errors
   const [busyKey, setBusyKey] = useState("");
@@ -343,6 +342,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   const recordedDurationRef = useRef<number | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
+  const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const speakTimerRef = useRef<number | null>(null);
 
@@ -536,7 +536,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     setInterimText("");
     setSelectedMsgId(null);
     setEditingMsgId(null);
-    setEditDraft("");
     recordedDurationRef.current = null;
 
     const openerMsg: CommMessage = {
@@ -571,7 +570,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     setShowSuggestions(false);
     setSelectedMsgId(null);
     setEditingMsgId(null);
-    setEditDraft("");
     setError("");
     refreshInBackground(false);
   };
@@ -691,8 +689,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       setDraft("");
       setSelectedMsgId(null);
       setEditingMsgId(null);
-      setEditDraft("");
-      recordedDurationRef.current = null;
+        recordedDurationRef.current = null;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load conversation.");
     } finally {
@@ -728,6 +725,15 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     if (combined.length < 2) {
       setError("Speak or type at least a short sentence first.");
       return;
+    }
+
+    if (editingMsgId) {
+      const targetMsg = messages.find((m) => m.id === editingMsgId);
+      if (targetMsg) {
+        await handleSaveEdit(targetMsg, combined);
+        return;
+      }
+      setEditingMsgId(null);
     }
 
     const durationSec = recordedDurationRef.current;
@@ -848,18 +854,28 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     stopSpeaking();
     setSelectedMsgId(null);
     setEditingMsgId(msg.id);
-    setEditDraft(msg.content);
+    setDraft(msg.content);
+    setInterimText("");
+    recordedDurationRef.current = null;
     setError("");
+    window.setTimeout(() => {
+      const el = composerInputRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+      }
+    }, 30);
   };
 
   const cancelEditingMessage = () => {
     setEditingMsgId(null);
-    setEditDraft("");
+    setDraft("");
+    setInterimText("");
   };
 
-  async function handleSaveEdit(msg: CommMessage) {
+  async function handleSaveEdit(msg: CommMessage, editedText: string) {
     if (!activeSession || !activeMode) return;
-    const cleaned = editDraft.trim();
+    const cleaned = editedText.trim();
     if (cleaned.length < 2) {
       setError("Please enter at least a short sentence.");
       return;
@@ -882,7 +898,9 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     // Optimistic UI: keep messages above, replace edited message, drop everything below
     setMessages([...messages.slice(0, targetIdx), optimisticMsg]);
     setEditingMsgId(null);
-    setEditDraft("");
+    setDraft("");
+    setInterimText("");
+    recordedDurationRef.current = null;
     setSelectedMsgId(null);
     setBannerOpen(false);
     setBusyKey("turn");
@@ -935,7 +953,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     } catch (e) {
       setMessages(prevMessages);
       setEditingMsgId(msg.id);
-      setEditDraft(cleaned);
+      setDraft(cleaned);
       setError(e instanceof Error ? e.message : "Could not edit and resend message.");
     } finally {
       setBusyKey("");
@@ -1484,122 +1502,80 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
 
                 return (
                   <div key={msg.id} className="flex flex-col items-end space-y-2">
-                    {isEditing ? (
-                      <div className="w-full max-w-[95%] rounded-2xl border-2 border-[#5b21b6] bg-white p-3 shadow-sm sm:max-w-[84%]">
-                        <textarea
-                          value={editDraft}
-                          onChange={(e) => setEditDraft(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" && !e.shiftKey) {
-                              e.preventDefault();
-                              if (busyKey !== "turn") handleSaveEdit(msg);
-                            } else if (e.key === "Escape") {
-                              cancelEditingMessage();
-                            }
-                          }}
-                          rows={3}
-                          autoFocus
-                          className="w-full resize-none rounded-xl border border-purple-200 bg-purple-50/30 px-3 py-2 text-sm text-zinc-800 outline-none focus:border-[#5b21b6] focus:bg-white"
-                        />
-                        <div className="mt-2 flex items-center justify-between gap-2">
-                          <span className="text-[11px] text-zinc-500">
-                            Resending replaces messages below this point.
-                          </span>
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={cancelEditingMessage}
-                              className="rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-600 hover:bg-zinc-50"
-                            >
-                              Cancel
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleSaveEdit(msg)}
-                              disabled={busyKey === "turn" || editDraft.trim().length < 2}
-                              className="inline-flex items-center gap-1 rounded-xl bg-[#5b21b6] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#4c1d95] disabled:opacity-45"
-                            >
-                              <Send className="h-3 w-3" />
-                              Save &amp; Send
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    ) : (
-                      <>
-                        <div
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => {
-                            if (msg.pending) return;
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => {
+                        if (msg.pending) return;
+                        setSelectedMsgId((curr) => (curr === msg.id ? null : msg.id));
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          if (!msg.pending) {
                             setSelectedMsgId((curr) => (curr === msg.id ? null : msg.id));
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              if (!msg.pending) {
-                                setSelectedMsgId((curr) => (curr === msg.id ? null : msg.id));
-                              }
-                            }
-                          }}
-                          onTouchStart={() => {
-                            if (msg.pending) return;
-                            clearLongPress();
-                            longPressTimerRef.current = window.setTimeout(() => {
-                              setSelectedMsgId(msg.id);
-                            }, 380);
-                          }}
-                          onTouchEnd={clearLongPress}
-                          onTouchMove={clearLongPress}
-                          onContextMenu={(e) => {
-                            if (msg.pending) return;
-                            e.preventDefault();
-                            setSelectedMsgId(msg.id);
-                          }}
-                          className={`max-w-[92%] cursor-pointer select-text rounded-2xl bg-[#5b21b6] px-4 py-3 text-[15px] leading-relaxed text-white transition active:scale-[0.99] sm:max-w-[82%] ${
-                            msg.pending ? "opacity-80" : ""
-                          } ${isSelected ? "ring-2 ring-purple-300 ring-offset-1" : ""}`}
+                          }
+                        }
+                      }}
+                      onTouchStart={() => {
+                        if (msg.pending) return;
+                        clearLongPress();
+                        longPressTimerRef.current = window.setTimeout(() => {
+                          setSelectedMsgId(msg.id);
+                        }, 380);
+                      }}
+                      onTouchEnd={clearLongPress}
+                      onTouchMove={clearLongPress}
+                      onContextMenu={(e) => {
+                        if (msg.pending) return;
+                        e.preventDefault();
+                        setSelectedMsgId(msg.id);
+                      }}
+                      className={`max-w-[92%] cursor-pointer select-text rounded-2xl bg-[#5b21b6] px-4 py-3 text-[15px] leading-relaxed text-white transition active:scale-[0.99] sm:max-w-[82%] ${
+                        msg.pending ? "opacity-80" : ""
+                      } ${
+                        isEditing
+                          ? "ring-2 ring-purple-400 ring-offset-2"
+                          : isSelected
+                          ? "ring-2 ring-purple-300 ring-offset-1"
+                          : ""
+                      }`}
+                    >
+                      <p className="whitespace-pre-wrap">{msg.content}</p>
+                    </div>
+
+                    {isSelected && !msg.pending && (
+                      <div className="flex items-center gap-1 rounded-full border border-purple-200 bg-white p-1 shadow-sm">
+                        <button
+                          type="button"
+                          onClick={() => handleCopyMessage(msg.id, msg.content)}
+                          aria-label="Copy message"
+                          title="Copy"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-full text-zinc-700 transition hover:bg-purple-50 hover:text-[#5b21b6]"
                         >
-                          <p className="whitespace-pre-wrap">{msg.content}</p>
-                        </div>
+                          {copiedMsgId === msg.id ? (
+                            <Check className="h-4 w-4 text-emerald-600" />
+                          ) : (
+                            <Copy className="h-4 w-4" />
+                          )}
+                        </button>
 
-                        {isSelected && !msg.pending && (
-                          <div className="flex items-center gap-1.5 rounded-full border border-purple-200 bg-white px-2 py-1 shadow-sm">
-                            <button
-                              type="button"
-                              onClick={() => handleCopyMessage(msg.id, msg.content)}
-                              className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-zinc-700 transition hover:bg-purple-50 hover:text-[#5b21b6]"
-                            >
-                              {copiedMsgId === msg.id ? (
-                                <>
-                                  <Check className="h-3.5 w-3.5 text-emerald-600" />
-                                  <span className="text-emerald-700">Copied</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Copy className="h-3.5 w-3.5" />
-                                  <span>Copy</span>
-                                </>
-                              )}
-                            </button>
-
-                            {canEdit && (
-                              <button
-                                type="button"
-                                onClick={() => startEditingMessage(msg)}
-                                className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-[#5b21b6] transition hover:bg-purple-50"
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                                <span>Edit</span>
-                              </button>
-                            )}
-                          </div>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => startEditingMessage(msg)}
+                            aria-label="Edit message"
+                            title="Edit"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[#5b21b6] transition hover:bg-purple-50"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
                         )}
-                      </>
+                      </div>
                     )}
 
                     {!msg.pending && (
-                      <div className="w-full rounded-2xl border border-purple-100 bg-purple-50/45 p-3 text-xs sm:max-w-[88%]">
+                      <div className="w-full rounded-2xl border border-purple-100 bg-purple-50/45 p-3.5 text-xs">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="rounded-full bg-white px-2.5 py-0.5 font-semibold text-zinc-600 ring-1 ring-purple-100">
                             {msg.word_count ?? 0} words
@@ -1712,19 +1688,44 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                 </div>
               )}
 
+              {editingMsgId && (
+                <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-purple-200 bg-purple-50 px-3 py-1.5 text-xs text-[#3b0764]">
+                  <span className="flex items-center gap-1.5 font-semibold text-[#5b21b6]">
+                    <Pencil className="h-3.5 w-3.5" />
+                    Editing message &middot; replies below will update
+                  </span>
+                  <button
+                    type="button"
+                    onClick={cancelEditingMessage}
+                    aria-label="Cancel edit"
+                    className="rounded-lg p-1 text-purple-700 hover:bg-purple-100"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+
               <div className="flex items-end gap-2 rounded-2xl border border-purple-200 bg-purple-50/25 p-1.5 focus-within:border-[#5b21b6] focus-within:bg-white">
                 <textarea
+                  ref={composerInputRef}
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey) {
                       e.preventDefault();
                       if (busyKey !== "turn") handleSendTurn();
+                    } else if (e.key === "Escape" && editingMsgId) {
+                      e.preventDefault();
+                      cancelEditingMessage();
                     }
                   }}
                   rows={1}
                   placeholder={
-                    speechSupported ? "Type or tap Speak..." : "Type your message..."
+                    editingMsgId
+                      ? "Edit your message..."
+                      : speechSupported
+                      ? "Type or tap Speak..."
+                      : "Type your message..."
                   }
                   className="max-h-28 min-h-[38px] w-full resize-none bg-transparent px-2.5 py-2 text-sm text-zinc-800 outline-none"
                 />
