@@ -23,8 +23,6 @@ import {
   Square,
   Trash2,
   Users,
-  Volume2,
-  VolumeX,
   Wand2,
   X,
 } from "lucide-react";
@@ -354,7 +352,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   const [isRecording, setIsRecording] = useState(false);
   const [speechSupported, setSpeechSupported] = useState(false);
   const [ttsSupported, setTtsSupported] = useState(false);
-  const [autoSpeak, setAutoSpeak] = useState(false);
   const [speechRate, setSpeechRate] = useState<number>(1.0);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
 
@@ -388,7 +385,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const speakTimerRef = useRef<number | null>(null);
-  const autoSpeakRef = useRef<boolean>(false);
   const speechRateRef = useRef<number>(1.0);
   const extraThinkingRef = useRef<boolean>(false);
 
@@ -416,11 +412,12 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       setLanguageHint(savedLang);
     }
 
-    window.localStorage.removeItem("sb_comm_autospeak");
-    const savedAutoSpeak = window.localStorage.getItem("sb_comm_autospeak_v2");
-    const shouldAutoSpeak = savedAutoSpeak === "true";
-    setAutoSpeak(shouldAutoSpeak);
-    autoSpeakRef.current = shouldAutoSpeak;
+    try {
+      window.localStorage.removeItem("sb_comm_autospeak");
+      window.localStorage.removeItem("sb_comm_autospeak_v2");
+    } catch {
+      // Ignore storage errors
+    }
 
     const savedRate = window.localStorage.getItem("sb_comm_rate");
     if (savedRate === "0.85" || savedRate === "1") {
@@ -488,9 +485,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     };
   }, []);
 
-  useEffect(() => {
-    autoSpeakRef.current = autoSpeak;
-  }, [autoSpeak]);
 
   useEffect(() => {
     speechRateRef.current = speechRate;
@@ -539,9 +533,8 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     setSpeakingMsgId(null);
   }, []);
 
-  const speakText = useCallback((text: string, msgId: string, isAuto = false) => {
+  const speakText = useCallback((text: string, msgId: string) => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    if (isAuto && !autoSpeakRef.current) return;
     const cleaned = text.trim();
     if (!cleaned) return;
 
@@ -558,10 +551,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     }
 
     const startUtterance = () => {
-      if (isAuto && !autoSpeakRef.current) {
-        setSpeakingMsgId(null);
-        return;
-      }
       try {
         const utter = new SpeechSynthesisUtterance(cleaned);
         utter.lang = "en-IN";
@@ -612,33 +601,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     );
   }, []);
 
-  const toggleAutoSpeak = useCallback(() => {
-    const next = !autoSpeakRef.current;
-    autoSpeakRef.current = next;
-    setAutoSpeak(next);
-    if (typeof window !== "undefined") {
-      try {
-        window.localStorage.setItem("sb_comm_autospeak_v2", next ? "true" : "false");
-      } catch {
-        // Ignore storage errors
-      }
-    }
-    if (!next) {
-      stopSpeaking();
-    } else if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      try {
-        const synth = window.speechSynthesis;
-        synth.getVoices();
-        if (!synth.speaking && !synth.pending) {
-          const prime = new SpeechSynthesisUtterance("");
-          prime.volume = 0;
-          synth.speak(prime);
-        }
-      } catch {
-        // Ignore unlock errors
-      }
-    }
-  }, [stopSpeaking]);
 
   const toggleSpeechRate = useCallback(() => {
     const next = speechRateRef.current === 1.0 ? 0.85 : 1.0;
@@ -942,9 +904,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     };
     setMessages([openerMsg]);
 
-    if (autoSpeakRef.current && ttsSupported) {
-      speakText(openerMsg.content, openerMsg.id, true);
-    }
   };
 
   const openSuggestionsView = () => {
@@ -1185,9 +1144,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
         return [...withoutTemp, ...added];
       });
 
-      if (autoSpeakRef.current && ttsSupported && data.assistant_message?.content) {
-        speakText(data.assistant_message.content, data.assistant_message.id, true);
-      }
 
       refreshInBackground(false);
     } catch (e) {
@@ -1321,9 +1277,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
         return [...withoutTemp, ...added];
       });
 
-      if (autoSpeakRef.current && ttsSupported && data.assistant_message?.content) {
-        speakText(data.assistant_message.content, data.assistant_message.id, true);
-      }
 
       refreshInBackground(false);
     } catch (e) {
@@ -1538,32 +1491,13 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
 
                 <div className="flex flex-wrap items-center gap-2">
                   {ttsSupported && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={toggleAutoSpeak}
-                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                          autoSpeak
-                            ? "border-[#5b21b6] bg-[#5b21b6] text-white"
-                            : "border-purple-200 bg-white text-zinc-700"
-                        }`}
-                      >
-                        {autoSpeak ? (
-                          <Volume2 className="h-3.5 w-3.5" />
-                        ) : (
-                          <VolumeX className="h-3.5 w-3.5" />
-                        )}
-                        Auto-Speak {autoSpeak ? "On" : "Off"}
-                      </button>
-
-                      <button
+                    <button
                         type="button"
                         onClick={toggleSpeechRate}
                         className="rounded-xl border border-purple-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#5b21b6] hover:bg-purple-50"
                       >
                         Speed: {speechRate === 1.0 ? "1.0x" : "0.85x"}
                       </button>
-                    </>
                   )}
 
                   {!isCompleted && (
