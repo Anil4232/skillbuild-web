@@ -261,6 +261,10 @@ function ModeIcon({ mode, className = "h-5 w-5" }: { mode: CommMode; className?:
   return <MessageSquare className={className} />;
 }
 
+function isValidCommMode(val?: string | null): val is CommMode {
+  return val === "conversation" || val === "gd" || val === "viva" || val === "polisher";
+}
+
 function formatDate(iso?: string | null): string {
   if (!iso) return "\u2014";
   const d = new Date(iso);
@@ -352,7 +356,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   const [isRecording, setIsRecording] = useState(false);
   const [speechSupported, setSpeechSupported] = useState(false);
   const [ttsSupported, setTtsSupported] = useState(false);
-  const [speechRate, setSpeechRate] = useState<number>(1.0);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
 
   // Message tap/long-press actions (Copy & Edit)
@@ -385,8 +388,14 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const speakTimerRef = useRef<number | null>(null);
-  const speechRateRef = useRef<number>(1.0);
   const extraThinkingRef = useRef<boolean>(false);
+  const pushedFromLobbyRef = useRef<boolean>(false);
+  const commBasePathRef = useRef<string>("/communication");
+  const activeModeRef = useRef<CommMode | null>(null);
+  const showSuggestionsRef = useRef<boolean>(false);
+  const openModeLocalRef = useRef<((mode: CommMode) => void) | null>(null);
+  const openSuggestionsLocalRef = useRef<((showSpinner?: boolean) => void) | null>(null);
+  const resetToLobbyLocalRef = useRef<(() => void) | null>(null);
 
   // Enable fullBleed AppShell whenever inside the practice console
   useEffect(() => {
@@ -395,6 +404,14 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       onSessionActiveChange?.(false);
     };
   }, [activeMode, onSessionActiveChange]);
+
+  useEffect(() => {
+    activeModeRef.current = activeMode;
+  }, [activeMode]);
+
+  useEffect(() => {
+    showSuggestionsRef.current = showSuggestions;
+  }, [showSuggestions]);
 
   // Detect browser voice capabilities, restore preferences & check unsaved call backup
   useEffect(() => {
@@ -419,11 +436,10 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       // Ignore storage errors
     }
 
-    const savedRate = window.localStorage.getItem("sb_comm_rate");
-    if (savedRate === "0.85" || savedRate === "1") {
-      const nextRate = savedRate === "0.85" ? 0.85 : 1.0;
-      setSpeechRate(nextRate);
-      speechRateRef.current = nextRate;
+    try {
+      window.localStorage.removeItem("sb_comm_rate");
+    } catch {
+      // Ignore storage errors
     }
 
     const savedThinking = window.localStorage.getItem("sb_comm_thinking_time");
@@ -486,9 +502,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   }, []);
 
 
-  useEffect(() => {
-    speechRateRef.current = speechRate;
-  }, [speechRate]);
 
   useEffect(() => {
     extraThinkingRef.current = extraThinkingTime;
@@ -554,7 +567,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       try {
         const utter = new SpeechSynthesisUtterance(cleaned);
         utter.lang = "en-IN";
-        utter.rate = Math.min(2, Math.max(0.5, speechRateRef.current || 1.0));
+        utter.rate = 1.0;
 
         const voices = synth.getVoices();
         const preferred =
@@ -602,18 +615,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   }, []);
 
 
-  const toggleSpeechRate = useCallback(() => {
-    const next = speechRateRef.current === 1.0 ? 0.85 : 1.0;
-    speechRateRef.current = next;
-    setSpeechRate(next);
-    if (typeof window !== "undefined") {
-      try {
-        window.localStorage.setItem("sb_comm_rate", String(next));
-      } catch {
-        // Ignore storage errors
-      }
-    }
-  }, []);
 
   const toggleExtraThinkingTime = useCallback(() => {
     const next = !extraThinkingRef.current;
@@ -877,44 +878,107 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     startRecognitionInstance();
   };
 
+  const writeCommUrl = useCallback(
+    (target: { mode?: CommMode; view?: "suggestions" } | null, push: boolean) => {
+      if (typeof window === "undefined") return;
+      const urlParams = new URLSearchParams(window.location.search);
+      urlParams.delete("mode");
+      urlParams.delete("view");
+      if (target?.mode) urlParams.set("mode", target.mode);
+      else if (target?.view) urlParams.set("view", target.view);
+      const qs = urlParams.toString();
+      const nextUrl = `${commBasePathRef.current}${qs ? `?${qs}` : ""}${window.location.hash}`;
+      const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      if (nextUrl === currentUrl) return;
+      if (push) {
+        window.history.pushState(null, "", nextUrl);
+      } else {
+        window.history.replaceState(null, "", nextUrl);
+      }
+    },
+    []
+  );
+
   // Navigation actions
-  const openModeDirectly = (mode: CommMode) => {
+  const openModeLocal = useCallback(
+    (mode: CommMode) => {
+      if (isRecordingRef.current) stopRecording(true);
+      stopSpeaking();
+      setLiveCallOpen(false);
+      setError("");
+      activeModeRef.current = mode;
+      showSuggestionsRef.current = false;
+      setShowSuggestions(false);
+      setActiveMode(mode);
+      setActiveSession(null);
+      setScorecard(null);
+      setShowTranscript(false);
+      setBannerOpen(false);
+      setDrawerOpen(false);
+      setDraft("");
+      setInterimText("");
+      setSelectedMsgId(null);
+      setEditingMsgId(null);
+      recordedDurationRef.current = null;
+
+      const openerMsg: CommMessage = {
+        id: `opener-${mode}-${Date.now()}`,
+        session_id: "new",
+        role: "assistant",
+        content: MODE_OPENERS[mode],
+        model: "opener",
+      };
+      setMessages([openerMsg]);
+    },
+    [stopRecording, stopSpeaking]
+  );
+
+  const openModeDirectly = useCallback(
+    (mode: CommMode) => {
+      const wasOnLobby = !activeModeRef.current && !showSuggestionsRef.current;
+      if (wasOnLobby) {
+        pushedFromLobbyRef.current = true;
+        writeCommUrl({ mode }, true);
+      } else {
+        writeCommUrl({ mode }, false);
+      }
+      openModeLocal(mode);
+    },
+    [openModeLocal, writeCommUrl]
+  );
+
+  const openSuggestionsLocal = useCallback(
+    (showSpinner = false) => {
+      if (isRecordingRef.current) stopRecording(true);
+      stopSpeaking();
+      setLiveCallOpen(false);
+      setError("");
+      activeModeRef.current = null;
+      showSuggestionsRef.current = true;
+      setActiveMode(null);
+      setShowSuggestions(true);
+      refreshInBackground(showSpinner);
+    },
+    [refreshInBackground, stopRecording, stopSpeaking]
+  );
+
+  const openSuggestionsView = useCallback(() => {
+    const wasOnLobby = !activeModeRef.current && !showSuggestionsRef.current;
+    if (wasOnLobby) {
+      pushedFromLobbyRef.current = true;
+      writeCommUrl({ view: "suggestions" }, true);
+    } else {
+      writeCommUrl({ view: "suggestions" }, false);
+    }
+    openSuggestionsLocal(!suggestions);
+  }, [openSuggestionsLocal, suggestions, writeCommUrl]);
+
+  const resetToLobbyLocal = useCallback(() => {
     if (isRecordingRef.current) stopRecording(true);
     stopSpeaking();
-    setError("");
-    setShowSuggestions(false);
-    setActiveMode(mode);
-    setActiveSession(null);
-    setScorecard(null);
-    setShowTranscript(false);
-    setBannerOpen(false);
-    setDrawerOpen(false);
-    setDraft("");
-    setInterimText("");
-    setSelectedMsgId(null);
-    setEditingMsgId(null);
-    recordedDurationRef.current = null;
-
-    const openerMsg: CommMessage = {
-      id: `opener-${mode}-${Date.now()}`,
-      session_id: "new",
-      role: "assistant",
-      content: MODE_OPENERS[mode],
-      model: "opener",
-    };
-    setMessages([openerMsg]);
-
-  };
-
-  const openSuggestionsView = () => {
-    setError("");
-    setShowSuggestions(true);
-    refreshInBackground(!suggestions);
-  };
-
-  const exitToLobby = () => {
-    if (isRecordingRef.current) stopRecording(true);
-    stopSpeaking();
+    setLiveCallOpen(false);
+    activeModeRef.current = null;
+    showSuggestionsRef.current = false;
     setActiveMode(null);
     setActiveSession(null);
     setScorecard(null);
@@ -926,7 +990,62 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     setEditingMsgId(null);
     setError("");
     refreshInBackground(false);
-  };
+  }, [refreshInBackground, stopRecording, stopSpeaking]);
+
+  const exitToLobby = useCallback(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const hasSubView = params.has("mode") || params.has("view");
+      if (pushedFromLobbyRef.current && hasSubView) {
+        pushedFromLobbyRef.current = false;
+        resetToLobbyLocal();
+        window.history.back();
+        return;
+      }
+      if (hasSubView) {
+        writeCommUrl(null, false);
+      }
+    }
+    pushedFromLobbyRef.current = false;
+    resetToLobbyLocal();
+  }, [resetToLobbyLocal, writeCommUrl]);
+
+  useEffect(() => {
+    openModeLocalRef.current = openModeLocal;
+    openSuggestionsLocalRef.current = openSuggestionsLocal;
+    resetToLobbyLocalRef.current = resetToLobbyLocal;
+  }, [openModeLocal, openSuggestionsLocal, resetToLobbyLocal]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    commBasePathRef.current = window.location.pathname;
+
+    const syncFromLocation = () => {
+      if (window.location.pathname !== commBasePathRef.current) return;
+      const params = new URLSearchParams(window.location.search);
+      const modeParam = params.get("mode");
+      const viewParam = params.get("view");
+
+      if (isValidCommMode(modeParam)) {
+        if (activeModeRef.current !== modeParam) {
+          openModeLocalRef.current?.(modeParam);
+        }
+      } else if (viewParam === "suggestions") {
+        if (!showSuggestionsRef.current || activeModeRef.current !== null) {
+          openSuggestionsLocalRef.current?.(false);
+        }
+      } else {
+        pushedFromLobbyRef.current = false;
+        if (activeModeRef.current !== null || showSuggestionsRef.current) {
+          resetToLobbyLocalRef.current?.();
+        }
+      }
+    };
+
+    syncFromLocation();
+    window.addEventListener("popstate", syncFromLocation);
+    return () => window.removeEventListener("popstate", syncFromLocation);
+  }, []);
 
   async function handleOpenExistingSession(sessionId: string) {
     if (isRecordingRef.current) stopRecording(true);
@@ -940,6 +1059,9 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       }
       const data = await res.json();
       const loaded: CommSession = data.session;
+      activeModeRef.current = loaded.mode;
+      showSuggestionsRef.current = false;
+      writeCommUrl({ mode: loaded.mode }, false);
       setActiveMode(loaded.mode);
       setActiveSession(loaded);
       setDifficulty(normalizeDifficulty(loaded.difficulty));
@@ -1298,6 +1420,16 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     const savedSession = payload.session as unknown as CommSession;
     const savedMsgs = payload.messages as unknown as CommMessage[];
 
+    const wasOnLobby = !activeModeRef.current && !showSuggestionsRef.current;
+    activeModeRef.current = savedSession.mode;
+    showSuggestionsRef.current = false;
+    setShowSuggestions(false);
+    if (wasOnLobby) {
+      pushedFromLobbyRef.current = true;
+      writeCommUrl({ mode: savedSession.mode }, true);
+    } else {
+      writeCommUrl({ mode: savedSession.mode }, false);
+    }
     setActiveMode(savedSession.mode);
     setActiveSession(savedSession);
     setDifficulty(normalizeDifficulty(savedSession.difficulty));
@@ -1490,15 +1622,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                 )}
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {ttsSupported && (
-                    <button
-                        type="button"
-                        onClick={toggleSpeechRate}
-                        className="rounded-xl border border-purple-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#5b21b6] hover:bg-purple-50"
-                      >
-                        Speed: {speechRate === 1.0 ? "1.0x" : "0.85x"}
-                      </button>
-                  )}
 
                   {!isCompleted && (
                     <button
