@@ -1,4 +1,5 @@
 "use client";
+import PrivacyConditionsModal from "@/components/PrivacyConditionsModal";
 import { CAPACITOR_AUTH_REDIRECT, getCapacitorOAuthPlugins } from "../lib/capacitorAuth";
 
 import { useEffect, useState } from "react";
@@ -148,6 +149,7 @@ export default function HomePage() {
   const [signupPassword, setSignupPassword] = useState("");
   const [showSignupPassword, setShowSignupPassword] = useState(false);
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
+  const [showPrivacyModal, setShowPrivacyModal] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -1011,19 +1013,27 @@ export default function HomePage() {
                     </div>
                   </div>
 
-                  <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-600">
+                  <div className="flex items-center gap-2.5 px-1 text-xs text-slate-700">
                     <input
+                      id="privacy-accepted-checkbox"
                       type="checkbox"
                       checked={privacyAccepted}
                       onChange={(e) => setPrivacyAccepted(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 shrink-0 accent-purple-600"
+                      className="h-4 w-4 shrink-0 cursor-pointer accent-purple-600"
                     />
-                    <span>
-                      I confirm I am 18+ and accept the SkillBuild privacy
-                      conditions (my uploaded files stay private to my account,
-                      and I can export or delete my data anytime in Settings).
+                    <span className="leading-snug">
+                      <label htmlFor="privacy-accepted-checkbox" className="cursor-pointer">
+                        Accept SkillBuild{" "}
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setShowPrivacyModal(true)}
+                        className="cursor-pointer font-medium text-purple-700 underline underline-offset-2 hover:text-purple-900"
+                      >
+                        privacy conditions
+                      </button>
                     </span>
-                  </label>
+                  </div>
 
                   <button
                     type="submit"
@@ -1038,6 +1048,11 @@ export default function HomePage() {
           )}
         </section>
       </div>
+    
+      <PrivacyConditionsModal
+        open={showPrivacyModal}
+        onClose={() => setShowPrivacyModal(false)}
+      />
     </main>
   );
 }

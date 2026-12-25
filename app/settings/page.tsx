@@ -2,6 +2,7 @@
 
 
 import AppShell from "@/components/AppShell";
+import ExportDataModal from "@/components/ExportDataModal";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -27,6 +28,9 @@ export default function SettingsPage() {
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [confirmDelete, setConfirmDelete] = useState("");
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportData, setExportData] = useState<unknown>(null);
+  const [exportError, setExportError] = useState("");
 
   useEffect(() => {
     setGeminiKey(getUserGeminiKey());
@@ -63,23 +67,26 @@ export default function SettingsPage() {
   async function handleExport() {
     setBusy("export");
     setMessage("");
+    setExportError("");
+    setExportData(null);
+    setExportOpen(true);
     try {
       const res = await api("/me/export");
       if (!res.ok) {
-        setMessage(`Export failed (${res.status}): ${await res.text()}`);
+        const errText = await res.text();
+        setExportError(
+          `Could not load your data (${res.status}): ${errText || "Please try again."}`
+        );
         return;
       }
       const data = await res.json();
-      const blob = new Blob([JSON.stringify(data, null, 2)], {
-        type: "application/json",
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `skillbuild-export-${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      setMessage("Downloaded your JSON data export.");
+      setExportData(data);
+    } catch (err) {
+      setExportError(
+        err instanceof Error
+          ? `Could not load your data: ${err.message}`
+          : "Could not load your data. Please try again."
+      );
     } finally {
       setBusy("");
     }
@@ -212,13 +219,14 @@ export default function SettingsPage() {
 
         <section className="rounded-2xl border border-purple-500/25 bg-white p-5 space-y-3">
           <h2 className="text-sm font-semibold text-purple-800">Your Data &amp; Session</h2>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
+              type="button"
               disabled={busy === "export"}
               onClick={handleExport}
-              className="rounded-lg border border-purple-500/40 px-4 py-2 text-xs font-medium text-purple-800 hover:bg-purple-500/10 disabled:opacity-50"
+              className="rounded-lg border border-purple-500/40 px-3 py-1.5 text-[11px] font-medium text-purple-800 hover:bg-purple-500/10 disabled:opacity-50"
             >
-              {busy === "export" ? "Exporting..." : "Export My Data (JSON)"}
+              {busy === "export" ? "Loading..." : "Export data"}
             </button>
             <button
               disabled={busy === "signout"}
@@ -256,6 +264,14 @@ export default function SettingsPage() {
 
         {message && <p className="text-xs text-purple-700">{message}</p>}
       </div>
+    
+      <ExportDataModal
+        open={exportOpen}
+        loading={busy === "export"}
+        error={exportError}
+        data={exportData}
+        onClose={() => setExportOpen(false)}
+      />
     </AppShell>
   );
 }
