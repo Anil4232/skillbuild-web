@@ -2557,10 +2557,17 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                     disabled={busyKey === "turn"}
                     aria-label="Choose voice and accent"
                     title="Voice & Accent (Speak + Listen)"
-                    className="inline-flex h-10 w-full min-w-0 items-center justify-center gap-1 rounded-xl border border-purple-200 bg-white px-2 text-[11px] font-semibold text-[#5b21b6] transition hover:bg-purple-50 disabled:opacity-45"
+                    className="inline-flex h-10 w-full min-w-0 items-center justify-center gap-1.5 rounded-xl border border-purple-200 bg-white px-1.5 text-[11px] font-semibold text-[#5b21b6] transition hover:bg-purple-50 disabled:opacity-45"
                   >
                     <Volume2 className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">{formatVoiceChipLabel(voicePrefs)}</span>
+                    <span className="flex min-w-0 flex-col items-start justify-center leading-none">
+                      <span className="w-full truncate text-[11px] font-semibold leading-tight">
+                        {voicePrefs.voice}
+                      </span>
+                      <span className="mt-0.5 text-[9.5px] font-bold leading-none text-purple-600/90">
+                        {getAccentOption(voicePrefs.language).short}
+                      </span>
+                    </span>
                   </button>
 
                   {speechSupported && (
