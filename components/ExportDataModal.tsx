@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 
 type ExportDataModalProps = {
   open: boolean;
@@ -205,18 +206,19 @@ export default function ExportDataModal({
     setTimeout(() => setCopyStatus("idle"), 2000);
   }
 
-  if (!open) return null;
+  // Render on document.body only in the browser so the modal escapes AppShell's layering
+  if (!open || typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[9990] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[2px]"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="export-data-title"
     >
       <div
-        className="flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-purple-200 bg-white shadow-2xl"
+        className="flex max-h-[85vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-purple-200 bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3 border-b border-purple-100 px-5 py-4">
@@ -278,6 +280,7 @@ export default function ExportDataModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
