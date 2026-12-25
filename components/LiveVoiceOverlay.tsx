@@ -50,6 +50,9 @@ interface LiveVoiceOverlayProps {
   modeTitle: string;
   difficulty: "beginner" | "intermediate" | "advanced";
   languageHint: string;
+  voice?: string;
+  language?: string;
+  voiceLabel?: string;
   existingSessionId?: string | null;
   recentContext?: LiveTurn[];
   onClose: () => void;
@@ -128,6 +131,9 @@ export default function LiveVoiceOverlay({
   modeTitle,
   difficulty,
   languageHint,
+  voice = "Fola",
+  language = "en-US",
+  voiceLabel,
   existingSessionId,
   recentContext,
   onClose,
@@ -147,6 +153,8 @@ export default function LiveVoiceOverlay({
   const modeRef = useRef(mode);
   const difficultyRef = useRef(difficulty);
   const languageHintRef = useRef(languageHint);
+  const voiceRef = useRef(voice);
+  const languageRef = useRef(language);
   const existingSessionIdRef = useRef(existingSessionId);
   const recentContextRef = useRef(recentContext);
   const onCloseRef = useRef(onClose);
@@ -156,6 +164,8 @@ export default function LiveVoiceOverlay({
     modeRef.current = mode;
     difficultyRef.current = difficulty;
     languageHintRef.current = languageHint;
+    voiceRef.current = voice;
+    languageRef.current = language;
     existingSessionIdRef.current = existingSessionId;
     recentContextRef.current = recentContext;
     onCloseRef.current = onClose;
@@ -700,6 +710,8 @@ export default function LiveVoiceOverlay({
             difficulty: difficultyRef.current,
             language_hint: languageHintRef.current,
             recent_context: recentContextRef.current?.slice(-6) ?? [],
+            voice: voiceRef.current,
+            language: languageRef.current,
           }),
         });
         if (runId !== bootRunIdRef.current || endingRef.current) return;
@@ -918,6 +930,11 @@ export default function LiveVoiceOverlay({
         <p className="mt-2 font-mono text-sm text-purple-200/80">
           {status === "connecting" || status === "error" ? "\u2014:\u2014" : formatDuration(elapsedSec)}
         </p>
+        {voiceLabel && (
+          <p className="mt-0.5 text-[11px] font-medium text-purple-200/70">
+            {voiceLabel}
+          </p>
+        )}
         {hasNativeAudio && (
           <div className="mt-3 flex justify-center">
             <button

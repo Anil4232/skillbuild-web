@@ -22,6 +22,7 @@ import {
   Square,
   Trash2,
   Users,
+  Volume2,
   Wand2,
   X,
 } from "lucide-react";
@@ -29,7 +30,18 @@ import LiveVoiceOverlay, {
   LiveTurn,
   UNSAVED_CALL_STORAGE_KEY,
 } from "@/components/LiveVoiceOverlay";
+import VoicePickerModal from "@/components/VoicePickerModal";
 import { api } from "@/lib/api";
+import {
+  DEFAULT_VOICE_PREFS,
+  formatVoiceChipLabel,
+  getAccentOption,
+  loadVoicePrefs,
+  saveVoicePrefs,
+  type VoiceAccentCode,
+  type VoiceId,
+  type VoicePrefs,
+} from "@/lib/voicePrefs";
 
 type CommMode = "conversation" | "gd" | "viva" | "polisher";
 type Difficulty = "beginner" | "intermediate" | "advanced";
@@ -355,6 +367,9 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   const [speechSupported, setSpeechSupported] = useState(false);
   const [ttsSupported, setTtsSupported] = useState(false);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const [ttsLoadingId, setTtsLoadingId] = useState<string | null>(null);
+  const [voicePrefs, setVoicePrefs] = useState<VoicePrefs>(DEFAULT_VOICE_PREFS);
+  const [voicePickerOpen, setVoicePickerOpen] = useState(false);
 
   // Message tap/long-press actions (Copy & Edit)
   const [selectedMsgId, setSelectedMsgId] = useState<string | null>(null);
@@ -386,6 +401,10 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const speakTimerRef = useRef<number | null>(null);
+  const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
+  const ttsAbortRef = useRef<AbortController | null>(null);
+  const ttsCacheRef = useRef(new Map<string, string>());
+  const ttsReqIdRef = useRef<number>(0);
   const pushedFromLobbyRef = useRef<boolean>(false);
   const commBasePathRef = useRef<string>("/communication");
   const activeModeRef = useRef<CommMode | null>(null);
@@ -419,7 +438,8 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     };
     setSpeechSupported(Boolean(win.SpeechRecognition || win.webkitSpeechRecognition));
     const hasSynth = "speechSynthesis" in window;
-    setTtsSupported(hasSynth);
+    setTtsSupported(true);
+    setVoicePrefs(loadVoicePrefs());
 
     const savedLang = window.localStorage.getItem("sb_lang");
     if (savedLang === "en" || savedLang === "te" || savedLang === "hi" || savedLang === "en-te") {
@@ -489,6 +509,15 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       } catch {
         // Ignore stop errors on unmount
       }
+      ttsReqIdRef.current += 1;
+      ttsAbortRef.current?.abort();
+      ttsAbortRef.current = null;
+      if (ttsAudioRef.current) {
+        ttsAudioRef.current.pause();
+        ttsAudioRef.current = null;
+      }
+      ttsCacheRef.current.forEach((url) => URL.revokeObjectURL(url));
+      ttsCacheRef.current.clear();
       if (hasSynth) {
         if ("removeEventListener" in window.speechSynthesis) {
           window.speechSynthesis.removeEventListener("voiceschanged", warmVoices);
@@ -529,6 +558,16 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   }, [messages, busyKey]);
 
   const stopSpeaking = useCallback(() => {
+    ttsReqIdRef.current += 1;
+    ttsAbortRef.current?.abort();
+    ttsAbortRef.current = null;
+    if (ttsAudioRef.current) {
+      ttsAudioRef.current.onended = null;
+      ttsAudioRef.current.onerror = null;
+      ttsAudioRef.current.pause();
+      ttsAudioRef.current.currentTime = 0;
+      ttsAudioRef.current = null;
+    }
     if (speakTimerRef.current !== null) {
       window.clearTimeout(speakTimerRef.current);
       speakTimerRef.current = null;
@@ -537,6 +576,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       window.speechSynthesis.cancel();
     }
     utteranceRef.current = null;
+    setTtsLoadingId(null);
     setSpeakingMsgId(null);
   }, []);
 
@@ -554,76 +594,185 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [scoreModalOpen, closeScoreModal]);
 
-  const speakText = useCallback((text: string, msgId: string) => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    const cleaned = text.trim();
-    if (!cleaned) return;
-
-    if (speakTimerRef.current !== null) {
-      window.clearTimeout(speakTimerRef.current);
-      speakTimerRef.current = null;
-    }
-
-    const synth = window.speechSynthesis;
-    const isAndroid = /Android/i.test(navigator.userAgent);
-    const wasBusy = synth.speaking || synth.pending;
-    if (wasBusy) {
-      synth.cancel();
-    }
-
-    const startUtterance = () => {
-      try {
-        const utter = new SpeechSynthesisUtterance(cleaned);
-        utter.lang = "en-IN";
-        utter.rate = 1.0;
-
-        const voices = synth.getVoices();
-        const preferred =
-          voices.find((v) => /^en[-_]IN/i.test(v.lang)) ||
-          voices.find((v) => /^en[-_]US/i.test(v.lang)) ||
-          voices.find((v) => /^en([-_]|$)/i.test(v.lang));
-        if (preferred) {
-          utter.voice = preferred;
-          utter.lang = preferred.lang.replace("_", "-");
-        }
-
-        utter.onend = () => {
-          if (utteranceRef.current === utter) {
-            utteranceRef.current = null;
-            setSpeakingMsgId(null);
-          }
-        };
-        utter.onerror = () => {
-          if (utteranceRef.current === utter) {
-            utteranceRef.current = null;
-            setSpeakingMsgId(null);
-          }
-        };
-
-        utteranceRef.current = utter;
-        setSpeakingMsgId(msgId);
-
-        if (!isAndroid && synth.paused) {
-          synth.resume();
-        }
-        synth.speak(utter);
-      } catch {
-        utteranceRef.current = null;
-        setSpeakingMsgId(null);
-      }
-    };
-
-    speakTimerRef.current = window.setTimeout(
-      () => {
-        speakTimerRef.current = null;
-        startUtterance();
-      },
-      wasBusy ? 110 : 40
-    );
+  const updateVoicePrefs = useCallback((next: VoicePrefs) => {
+    setVoicePrefs(next);
+    saveVoicePrefs(next);
   }, []);
 
+  const speakWithBrowserFallback = useCallback(
+    (cleaned: string, msgId: string, langCode: VoiceAccentCode, reqId: number) => {
+      if (reqId !== ttsReqIdRef.current) return;
+      if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+        setTtsLoadingId(null);
+        setSpeakingMsgId(null);
+        return;
+      }
+      const synth = window.speechSynthesis;
+      const isAndroid = /Android/i.test(navigator.userAgent);
+      const wasBusy = synth.speaking || synth.pending;
+      if (wasBusy) synth.cancel();
 
+      const startUtterance = () => {
+        if (reqId !== ttsReqIdRef.current) return;
+        try {
+          const utter = new SpeechSynthesisUtterance(cleaned);
+          utter.lang = langCode;
+          utter.rate = 1.0;
 
+          const voices = synth.getVoices();
+          const langRx = new RegExp(`^${langCode.replace("-", "[-_]")}`, "i");
+          const preferred =
+            voices.find((v) => langRx.test(v.lang)) ||
+            voices.find((v) => /^en[-_]IN/i.test(v.lang)) ||
+            voices.find((v) => /^en[-_]US/i.test(v.lang)) ||
+            voices.find((v) => /^en([-_]|$)/i.test(v.lang));
+          if (preferred) {
+            utter.voice = preferred;
+            utter.lang = preferred.lang.replace("_", "-");
+          }
+
+          utter.onend = () => {
+            if (utteranceRef.current === utter) {
+              utteranceRef.current = null;
+              setSpeakingMsgId(null);
+            }
+          };
+          utter.onerror = () => {
+            if (utteranceRef.current === utter) {
+              utteranceRef.current = null;
+              setSpeakingMsgId(null);
+            }
+          };
+
+          utteranceRef.current = utter;
+          setTtsLoadingId(null);
+          setSpeakingMsgId(msgId);
+          if (!isAndroid && synth.paused) synth.resume();
+          synth.speak(utter);
+        } catch {
+          utteranceRef.current = null;
+          setTtsLoadingId(null);
+          setSpeakingMsgId(null);
+        }
+      };
+
+      speakTimerRef.current = window.setTimeout(
+        () => {
+          speakTimerRef.current = null;
+          startUtterance();
+        },
+        wasBusy ? 110 : 40
+      );
+    },
+    []
+  );
+
+  const speakText = useCallback(
+    (
+      text: string,
+      msgId: string,
+      override?: { voice: VoiceId; language: VoiceAccentCode }
+    ) => {
+      if (typeof window === "undefined") return;
+      const cleaned = text.trim();
+      if (!cleaned) return;
+
+      stopSpeaking();
+      const reqId = ttsReqIdRef.current;
+      const chosenVoice = override?.voice ?? voicePrefs.voice;
+      const chosenLang = override?.language ?? voicePrefs.language;
+      const cacheKey = `${chosenVoice}|${chosenLang}|${cleaned.slice(0, 1200)}`;
+
+      const playAudioUrl = (audioUrl: string) => {
+        if (reqId !== ttsReqIdRef.current) return;
+        const audio = new Audio(audioUrl);
+        ttsAudioRef.current = audio;
+        audio.onended = () => {
+          if (ttsAudioRef.current === audio) {
+            ttsAudioRef.current = null;
+            setSpeakingMsgId(null);
+          }
+        };
+        audio.onerror = () => {
+          if (ttsAudioRef.current === audio) {
+            ttsAudioRef.current = null;
+          }
+          speakWithBrowserFallback(cleaned, msgId, chosenLang, reqId);
+        };
+        setTtsLoadingId(null);
+        setSpeakingMsgId(msgId);
+        void audio.play().catch(() => {
+          if (ttsAudioRef.current === audio) {
+            ttsAudioRef.current = null;
+          }
+          speakWithBrowserFallback(cleaned, msgId, chosenLang, reqId);
+        });
+      };
+
+      const cached = ttsCacheRef.current.get(cacheKey);
+      if (cached) {
+        playAudioUrl(cached);
+        return;
+      }
+
+      setTtsLoadingId(msgId);
+      const controller = new AbortController();
+      ttsAbortRef.current = controller;
+
+      void (async () => {
+        try {
+          const res = await api("/communication/tts", {
+            method: "POST",
+            body: JSON.stringify({
+              text: cleaned.slice(0, 1200),
+              voice: chosenVoice,
+              language: chosenLang,
+            }),
+            signal: controller.signal,
+          });
+          if (reqId !== ttsReqIdRef.current) return;
+          if (!res.ok) {
+            throw new Error(`TTS HTTP ${res.status}`);
+          }
+          const blob = await res.blob();
+          if (reqId !== ttsReqIdRef.current) return;
+          const url = URL.createObjectURL(blob);
+          if (ttsCacheRef.current.size >= 25) {
+            const oldestKey = ttsCacheRef.current.keys().next().value;
+            if (oldestKey) {
+              const oldUrl = ttsCacheRef.current.get(oldestKey);
+              if (oldUrl) URL.revokeObjectURL(oldUrl);
+              ttsCacheRef.current.delete(oldestKey);
+            }
+          }
+          ttsCacheRef.current.set(cacheKey, url);
+          playAudioUrl(url);
+        } catch (err) {
+          if (err instanceof DOMException && err.name === "AbortError") return;
+          if (reqId !== ttsReqIdRef.current) return;
+          speakWithBrowserFallback(cleaned, msgId, chosenLang, reqId);
+        } finally {
+          if (ttsAbortRef.current === controller) {
+            ttsAbortRef.current = null;
+          }
+        }
+      })();
+    },
+    [speakWithBrowserFallback, stopSpeaking, voicePrefs.language, voicePrefs.voice]
+  );
+
+  const handlePreviewVoice = useCallback(
+    (voice: VoiceId, language: VoiceAccentCode) => {
+      const accentLabel = getAccentOption(language).label;
+      const previewId = `preview:${voice}:${language}`;
+      speakText(
+        `Hi! I am ${voice}, speaking in ${accentLabel}. Let's practice clear, confident English together.`,
+        previewId,
+        { voice, language }
+      );
+    },
+    [speakText]
+  );
 
   const persistSessionPref = useCallback(
     async (patch: { difficulty?: Difficulty; language_hint?: LangHint }) => {
@@ -1971,13 +2120,17 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                             <button
                               type="button"
                               onClick={() =>
-                                speakingMsgId === rwId
+                                speakingMsgId === rwId || ttsLoadingId === rwId
                                   ? stopSpeaking()
                                   : speakText(rw.better, rwId)
                               }
                               className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-purple-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#5b21b6] hover:bg-purple-50"
                             >
-                              {speakingMsgId === rwId ? (
+                              {ttsLoadingId === rwId ? (
+                                <>
+                                  <Loader2 className="h-3 w-3 animate-spin" /> Loading
+                                </>
+                              ) : speakingMsgId === rwId ? (
                                 <>
                                   <Square className="h-3 w-3" /> Stop
                                 </>
@@ -2064,13 +2217,17 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                               <button
                                 type="button"
                                 onClick={() =>
-                                  speakingMsgId === msg.id
+                                  speakingMsgId === msg.id || ttsLoadingId === msg.id
                                     ? stopSpeaking()
                                     : speakText(msg.content, msg.id)
                                 }
                                 className="inline-flex items-center gap-1 font-semibold text-[#5b21b6] hover:underline"
                               >
-                                {speakingMsgId === msg.id ? (
+                                {ttsLoadingId === msg.id ? (
+                                  <>
+                                    <Loader2 className="h-3 w-3 animate-spin" /> Loading
+                                  </>
+                                ) : speakingMsgId === msg.id ? (
                                   <>
                                     <Square className="h-3 w-3" /> Stop
                                   </>
@@ -2209,13 +2366,17 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                               <button
                                 type="button"
                                 onClick={() =>
-                                  speakingMsgId === betterId
+                                  speakingMsgId === betterId || ttsLoadingId === betterId
                                     ? stopSpeaking()
                                     : speakText(fb.better_version ?? "", betterId)
                                 }
                                 className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-purple-200 bg-purple-50 px-2 py-1 text-[11px] font-semibold text-[#5b21b6] hover:bg-purple-100"
                               >
-                                {speakingMsgId === betterId ? (
+                                {ttsLoadingId === betterId ? (
+                                  <>
+                                    <Loader2 className="h-3 w-3 animate-spin" /> Loading
+                                  </>
+                                ) : speakingMsgId === betterId ? (
                                   <>
                                     <Square className="h-3 w-3" /> Stop
                                   </>
@@ -2276,6 +2437,9 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
             modeTitle={modeTitle}
             difficulty={difficulty}
             languageHint={languageHint}
+            voice={voicePrefs.voice}
+            language={voicePrefs.language}
+            voiceLabel={formatVoiceChipLabel(voicePrefs)}
             existingSessionId={activeSession?.id ?? null}
             recentContext={messages
               .filter((m) => !m.pending && m.model !== "opener")
@@ -2375,7 +2539,30 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                 />
 
                 {/* sb-composer-actions */}
-                <div className="flex items-center justify-end gap-2">
+                <div
+                  className={`grid w-full gap-1.5 ${
+                    speechSupported
+                      ? "grid-cols-[minmax(0,1.45fr)_minmax(0,0.7fr)_minmax(0,1fr)_minmax(0,1fr)]"
+                      : "grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isRecordingRef.current) stopRecording(true);
+                      stopSpeaking();
+                      setBannerOpen(false);
+                      setVoicePickerOpen(true);
+                    }}
+                    disabled={busyKey === "turn"}
+                    aria-label="Choose voice and accent"
+                    title="Voice & Accent (Speak + Listen)"
+                    className="inline-flex h-10 w-full min-w-0 items-center justify-center gap-1 rounded-xl border border-purple-200 bg-white px-2 text-[11px] font-semibold text-[#5b21b6] transition hover:bg-purple-50 disabled:opacity-45"
+                  >
+                    <Volume2 className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{formatVoiceChipLabel(voicePrefs)}</span>
+                  </button>
+
                   {speechSupported && (
                     <button
                       type="button"
@@ -2383,16 +2570,16 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                       disabled={busyKey === "turn"}
                       aria-label={isRecording ? "Stop dictation" : "Voice typing"}
                       title={isRecording ? "Stop dictation" : "Dictate into text box"}
-                      className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition disabled:opacity-45 ${
+                      className={`inline-flex h-10 w-full min-w-0 items-center justify-center rounded-xl transition disabled:opacity-45 ${
                         isRecording
                           ? "bg-red-600 text-white hover:bg-red-700"
                           : "border border-purple-200 bg-white text-[#5b21b6] hover:bg-purple-50"
                       }`}
                     >
                       {isRecording ? (
-                        <MicOff className="h-4 w-4" />
+                        <MicOff className="h-4 w-4 shrink-0" />
                       ) : (
-                        <Mic className="h-4 w-4" />
+                        <Mic className="h-4 w-4 shrink-0" />
                       )}
                     </button>
                   )}
@@ -2409,10 +2596,10 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                     disabled={busyKey === "turn"}
                     aria-label="Start live voice call"
                     title="Live voice call"
-                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-purple-100 px-3 text-xs font-semibold text-[#5b21b6] transition hover:bg-purple-200/80 disabled:opacity-45"
+                    className="inline-flex h-10 w-full min-w-0 items-center justify-center gap-1 rounded-xl bg-purple-100 px-2 text-xs font-semibold text-[#5b21b6] transition hover:bg-purple-200/80 disabled:opacity-45"
                   >
-                    <PhoneCall className="h-3.5 w-3.5" />
-                    <span>Speak</span>
+                    <PhoneCall className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Speak</span>
                   </button>
 
                   <button
@@ -2420,12 +2607,31 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                     onClick={() => void handleSendTurn()}
                     disabled={busyKey === "turn" || (!draft.trim() && !interimText.trim())}
                     aria-label="Send"
-                    className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl bg-[#5b21b6] px-3.5 text-xs font-semibold text-white transition hover:bg-[#4c1d95] disabled:opacity-45"
+                    className="inline-flex h-10 w-full min-w-0 items-center justify-center gap-1 rounded-xl bg-[#5b21b6] px-2 text-xs font-semibold text-white transition hover:bg-[#4c1d95] disabled:opacity-45"
                   >
-                    <Send className="h-3.5 w-3.5" />
-                    <span>Send</span>
+                    <Send className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Send</span>
                   </button>
                 </div>
+
+                <VoicePickerModal
+                  open={voicePickerOpen}
+                  prefs={voicePrefs}
+                  previewKey={speakingMsgId}
+                  previewLoadingKey={ttsLoadingId}
+                  onChange={updateVoicePrefs}
+                  onPreview={handlePreviewVoice}
+                  onStopPreview={stopSpeaking}
+                  onClose={() => setVoicePickerOpen(false)}
+                  onStartSpeak={() => {
+                    setVoicePickerOpen(false);
+                    if (isRecordingRef.current) stopRecording(true);
+                    stopSpeaking();
+                    setBannerOpen(false);
+                    setError("");
+                    setLiveCallOpen(true);
+                  }}
+                />
               </div>
             </div>
           </div>
@@ -2615,13 +2821,17 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                             <button
                               type="button"
                               onClick={() =>
-                                speakingMsgId === mId
+                                speakingMsgId === mId || ttsLoadingId === mId
                                   ? stopSpeaking()
                                   : speakText(m.better, mId)
                               }
                               className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-purple-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#5b21b6] hover:bg-purple-50"
                             >
-                              {speakingMsgId === mId ? (
+                              {ttsLoadingId === mId ? (
+                                <>
+                                  <Loader2 className="h-3 w-3 animate-spin" /> Loading
+                                </>
+                              ) : speakingMsgId === mId ? (
                                 <>
                                   <Square className="h-3 w-3" /> Stop
                                 </>
