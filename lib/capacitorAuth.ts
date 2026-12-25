@@ -1,7 +1,7 @@
 export const CAPACITOR_AUTH_REDIRECT = "com.skillbuild.app://auth/callback";
 
 export type CapacitorListenerHandle = {
-  remove: () => Promise<void>;
+  remove: () => Promise<void> | void;
 };
 
 export type CapacitorBrowserPlugin = {
@@ -9,30 +9,51 @@ export type CapacitorBrowserPlugin = {
   close?: () => Promise<void>;
 };
 
+export type CapacitorBackButtonEvent = {
+  canGoBack?: boolean;
+};
+
 export type CapacitorAppPlugin = {
-  addListener: (
+  addListener(
     eventName: "appUrlOpen",
     listener: (event: { url?: string }) => void
-  ) => Promise<CapacitorListenerHandle>;
+  ): Promise<CapacitorListenerHandle> | CapacitorListenerHandle;
+  addListener(
+    eventName: "backButton",
+    listener: (event: CapacitorBackButtonEvent) => void
+  ): Promise<CapacitorListenerHandle> | CapacitorListenerHandle;
   getLaunchUrl?: () => Promise<{ url?: string } | undefined>;
+  minimizeApp?: () => Promise<void> | void;
+  exitApp?: () => Promise<void> | void;
 };
+
+type CapacitorWindow = {
+  Capacitor?: {
+    isNativePlatform?: () => boolean;
+    isPluginAvailable?: (name: string) => boolean;
+    Plugins?: {
+      Browser?: CapacitorBrowserPlugin;
+      App?: CapacitorAppPlugin;
+    };
+  };
+};
+
+export function getCapacitorAppPlugin(): CapacitorAppPlugin | null {
+  if (typeof window === "undefined") return null;
+  const cap = (window as unknown as CapacitorWindow).Capacitor;
+  if (!cap?.isNativePlatform?.()) return null;
+  if (cap.isPluginAvailable && !cap.isPluginAvailable("App")) {
+    return null;
+  }
+  return cap.Plugins?.App ?? null;
+}
 
 export function getCapacitorOAuthPlugins(): {
   browser: CapacitorBrowserPlugin;
   app: CapacitorAppPlugin;
 } | null {
   if (typeof window === "undefined") return null;
-  const win = window as unknown as {
-    Capacitor?: {
-      isNativePlatform?: () => boolean;
-      isPluginAvailable?: (name: string) => boolean;
-      Plugins?: {
-        Browser?: CapacitorBrowserPlugin;
-        App?: CapacitorAppPlugin;
-      };
-    };
-  };
-  const cap = win.Capacitor;
+  const cap = (window as unknown as CapacitorWindow).Capacitor;
   if (!cap?.isNativePlatform?.()) return null;
   if (
     cap.isPluginAvailable &&
