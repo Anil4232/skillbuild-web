@@ -9,6 +9,7 @@ import {
   Mic,
   MicOff,
   Pause,
+  Phone,
   PhoneOff,
   Play,
   RotateCcw,
@@ -68,6 +69,25 @@ type LiveSessionLike = {
   detach?: () => void;
 };
 
+type CallAudioMode = "speaker" | "earpiece";
+type CallAudioPluginLike = {
+  setRoute: (options: { mode: CallAudioMode }) => Promise<{ mode: string; applied: boolean }>;
+  clearRoute: () => Promise<{ cleared: boolean }>;
+  getRoute: () => Promise<{ mode: string; hasEarpiece: boolean }>;
+};
+
+function getCallAudioPlugin(): CallAudioPluginLike | null {
+  if (typeof window === "undefined") return null;
+  const win = window as unknown as {
+    Capacitor?: {
+      Plugins?: {
+        CallAudio?: CallAudioPluginLike;
+      };
+    };
+  };
+  return win.Capacitor?.Plugins?.CallAudio ?? null;
+}
+
 function formatDuration(totalSec: number): string {
   const m = Math.floor(totalSec / 60);
   const s = totalSec % 60;
@@ -115,6 +135,8 @@ export default function LiveVoiceOverlay({
 }: LiveVoiceOverlayProps) {
   const [status, setStatus] = useState<CallStatus>("connecting");
   const [muted, setMuted] = useState(false);
+  const [hasNativeAudio, setHasNativeAudio] = useState(false);
+  const [audioRoute, setAudioRoute] = useState<CallAudioMode>("speaker");
   const [errorMsg, setErrorMsg] = useState("");
   const [elapsedSec, setElapsedSec] = useState(0);
   const [captions, setCaptions] = useState<CaptionRow[]>([]);
@@ -151,6 +173,7 @@ export default function LiveVoiceOverlay({
   const pausedRef = useRef(false);
   const savedRef = useRef(false);
   const mutedRef = useRef(false);
+  const audioRouteRef = useRef<CallAudioMode>("speaker");
   const bootRunIdRef = useRef(0);
   const reconnectCountRef = useRef(0);
   const interactionIdRef = useRef<string | null>(null);
@@ -166,6 +189,23 @@ export default function LiveVoiceOverlay({
   useEffect(() => {
     mutedRef.current = muted;
   }, [muted]);
+
+  useEffect(() => {
+    audioRouteRef.current = audioRoute;
+  }, [audioRoute]);
+
+  useEffect(() => {
+    const plugin = getCallAudioPlugin();
+    if (!plugin) return;
+    plugin
+      .getRoute()
+      .then((res) => {
+        if (res.hasEarpiece) setHasNativeAudio(true);
+      })
+      .catch(() => {
+        setHasNativeAudio(true);
+      });
+  }, []);
 
   const flushBackup = useCallback(() => {
     if (savedRef.current) return;
@@ -393,6 +433,7 @@ export default function LiveVoiceOverlay({
     audioEl.play().catch(() => {});
     reconnectCountRef.current = 0;
     setStatus("listening");
+    void getCallAudioPlugin()?.setRoute({ mode: audioRouteRef.current }).catch(() => {});
 
     let needsReconnect = false;
     let sawTerminalError = false;
@@ -557,6 +598,7 @@ export default function LiveVoiceOverlay({
     pausedRef.current = false;
     setStatus("saving");
 
+    void getCallAudioPlugin()?.clearRoute().catch(() => {});
     const active = sessionRef.current;
     sessionRef.current = null;
     if (active) {
@@ -717,6 +759,7 @@ export default function LiveVoiceOverlay({
           // Ignore cleanup errors
         }
       }
+      void getCallAudioPlugin()?.clearRoute().catch(() => {});
       stopTracks();
     };
   }, [connectWebRtc, flushBackup, startMicMeter, stopTracks]);
@@ -727,6 +770,25 @@ export default function LiveVoiceOverlay({
     mutedRef.current = next;
     setMuted(next);
     sessionRef.current?.transport?.setAudioEnabled?.(!next);
+  };
+
+  const toggleAudioRoute = async () => {
+    const plugin = getCallAudioPlugin();
+    if (!plugin || endingRef.current) return;
+    const prev = audioRouteRef.current;
+    const next: CallAudioMode = prev === "speaker" ? "earpiece" : "speaker";
+    audioRouteRef.current = next;
+    setAudioRoute(next);
+    try {
+      const res = await plugin.setRoute({ mode: next });
+      if (!res.applied) {
+        audioRouteRef.current = prev;
+        setAudioRoute(prev);
+      }
+    } catch {
+      audioRouteRef.current = prev;
+      setAudioRoute(prev);
+    }
   };
 
   const togglePause = useCallback(async () => {
@@ -755,6 +817,7 @@ export default function LiveVoiceOverlay({
         prev.map((c) => (!c.done ? { ...c, interim: "", done: true } : c))
       );
 
+      void getCallAudioPlugin()?.clearRoute().catch(() => {});
       const active = sessionRef.current;
       sessionRef.current = null;
       if (active) {
@@ -855,6 +918,32 @@ export default function LiveVoiceOverlay({
         <p className="mt-2 font-mono text-sm text-purple-200/80">
           {status === "connecting" || status === "error" ? "\u2014:\u2014" : formatDuration(elapsedSec)}
         </p>
+        {hasNativeAudio && (
+          <div className="mt-3 flex justify-center">
+            <button
+              type="button"
+              onClick={() => void toggleAudioRoute()}
+              disabled={isBusy || isPaused}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition disabled:opacity-45 ${
+                audioRoute === "earpiece"
+                  ? "border-emerald-300/40 bg-emerald-500/20 text-emerald-100"
+                  : "border-white/25 bg-white/10 text-purple-100 hover:bg-white/20"
+              }`}
+            >
+              {audioRoute === "earpiece" ? (
+                <>
+                  <Phone className="h-3.5 w-3.5" />
+                  Earpiece
+                </>
+              ) : (
+                <>
+                  <Volume2 className="h-3.5 w-3.5" />
+                  Speaker
+                </>
+              )}
+            </button>
+          </div>
+        )}
         {nearCap && (
           <p className="mt-1 text-[11px] font-semibold text-amber-300">
             Call auto-saves at 15:00
