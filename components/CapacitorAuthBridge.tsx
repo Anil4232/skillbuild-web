@@ -15,84 +15,101 @@ export default function CapacitorAuthBridge() {
   const [authError, setAuthError] = useState<string | null>(null);
 
   useEffect(() => {
-    const plugins = getCapacitorOAuthPlugins();
-    if (!plugins) return;
-
     let active = true;
     let listenerHandle: CapacitorListenerHandle | null = null;
 
-    const handleUrl = async (rawUrl?: string) => {
-      if (!rawUrl || !rawUrl.toLowerCase().startsWith(CAPACITOR_AUTH_REDIRECT)) {
-        return;
-      }
-      try {
-        if (window.sessionStorage.getItem(HANDLED_AUTH_URL_KEY) === rawUrl) {
+    try {
+      const plugins = getCapacitorOAuthPlugins();
+      if (!plugins) return;
+
+      const handleUrl = async (rawUrl?: string) => {
+        if (!rawUrl || !rawUrl.toLowerCase().startsWith(CAPACITOR_AUTH_REDIRECT)) {
           return;
         }
-        window.sessionStorage.setItem(HANDLED_AUTH_URL_KEY, rawUrl);
-      } catch {
-        // Proceed even if sessionStorage is unavailable
+        try {
+          if (window.sessionStorage.getItem(HANDLED_AUTH_URL_KEY) === rawUrl) {
+            return;
+          }
+          window.sessionStorage.setItem(HANDLED_AUTH_URL_KEY, rawUrl);
+        } catch {
+          // Proceed even if sessionStorage is unavailable
+        }
+
+        try {
+          await plugins.browser.close?.();
+        } catch {
+          // Android Custom Tabs may ignore programmatic close
+        }
+
+        const params = parseOAuthCallbackParams(rawUrl);
+        const errMsg = params.get("error_description") || params.get("error");
+        if (errMsg) {
+          if (active) setAuthError(errMsg);
+          return;
+        }
+
+        const accessToken = params.get("access_token");
+        const refreshToken = params.get("refresh_token");
+        const code = params.get("code");
+
+        try {
+          if (accessToken && refreshToken) {
+            const { error } = await supabase.auth.setSession({
+              access_token: accessToken,
+              refresh_token: refreshToken,
+            });
+            if (error) throw error;
+            window.location.replace("/");
+          } else if (code) {
+            const { error } = await supabase.auth.exchangeCodeForSession(code);
+            if (error) throw error;
+            window.location.replace("/");
+          }
+        } catch (err) {
+          if (active) {
+            setAuthError(
+              err instanceof Error ? err.message : "Could not complete Google sign-in."
+            );
+          }
+        }
+      };
+
+      // Handle both sync { remove } handles and Promise<{ remove }> return values
+      if (typeof plugins.app.addListener === "function") {
+        const listenerResult = plugins.app.addListener("appUrlOpen", (event) => {
+          void handleUrl(event?.url);
+        });
+        Promise.resolve(listenerResult)
+          .then((handle) => {
+            if (!handle || typeof handle.remove !== "function") return;
+            if (!active) {
+              void Promise.resolve(handle.remove()).catch(() => {});
+            } else {
+              listenerHandle = handle;
+            }
+          })
+          .catch(() => {});
       }
 
-      void plugins.browser.close?.().catch(() => {});
-
-      const params = parseOAuthCallbackParams(rawUrl);
-      const errMsg = params.get("error_description") || params.get("error");
-      if (errMsg) {
-        if (active) setAuthError(errMsg);
-        return;
+      if (typeof plugins.app.getLaunchUrl === "function") {
+        Promise.resolve(plugins.app.getLaunchUrl())
+          .then((result) => {
+            if (result?.url) void handleUrl(result.url);
+          })
+          .catch(() => {});
       }
-
-      const accessToken = params.get("access_token");
-      const refreshToken = params.get("refresh_token");
-      const code = params.get("code");
-
-      try {
-        if (accessToken && refreshToken) {
-          const { error } = await supabase.auth.setSession({
-            access_token: accessToken,
-            refresh_token: refreshToken,
-          });
-          if (error) throw error;
-          window.location.replace("/");
-        } else if (code) {
-          const { error } = await supabase.auth.exchangeCodeForSession(code);
-          if (error) throw error;
-          window.location.replace("/");
-        }
-      } catch (err) {
-        if (active) {
-          setAuthError(
-            err instanceof Error ? err.message : "Could not complete Google sign-in."
-          );
-        }
-      }
-    };
-
-    void plugins.app
-      .addListener("appUrlOpen", (event) => {
-        void handleUrl(event?.url);
-      })
-      .then((handle) => {
-        if (!active) {
-          void handle.remove().catch(() => {});
-        } else {
-          listenerHandle = handle;
-        }
-      })
-      .catch(() => {});
-
-    void plugins.app
-      .getLaunchUrl?.()
-      .then((result) => {
-        if (result?.url) void handleUrl(result.url);
-      })
-      .catch(() => {});
+    } catch (err) {
+      console.error("CapacitorAuthBridge init error:", err);
+    }
 
     return () => {
       active = false;
       if (listenerHandle) {
-        void listenerHandle.remove().catch(() => {});
+        try {
+          void Promise.resolve(listenerHandle.remove()).catch(() => {});
+        } catch {
+          // Ignore cleanup errors
+        }
       }
     };
   }, []);
