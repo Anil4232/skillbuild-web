@@ -1,3 +1,4 @@
+import CapacitorAuthBridge from "../components/CapacitorAuthBridge";
 import ServerWakeupBanner from "@/components/ServerWakeupBanner";
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
@@ -25,7 +26,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col"><ServerWakeupBanner />
-        {children}</body>
+        {children}        <CapacitorAuthBridge />
+      </body>
     </html>
   );
 }

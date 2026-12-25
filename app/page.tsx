@@ -1,4 +1,5 @@
 "use client";
+import { CAPACITOR_AUTH_REDIRECT, getCapacitorOAuthPlugins } from "../lib/capacitorAuth";
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -354,6 +355,33 @@ export default function HomePage() {
     setBusy(true);
     try {
       await clearAccidentalSession();
+      const native = getCapacitorOAuthPlugins();
+      if (native) {
+        const { data, error: oauthErr } = await supabase.auth.signInWithOAuth({
+          provider: "google",
+          options: {
+            redirectTo: CAPACITOR_AUTH_REDIRECT,
+            skipBrowserRedirect: true,
+            queryParams: {
+              prompt: "select_account",
+            },
+          },
+        });
+        if (oauthErr) {
+          setError(oauthErr.message);
+          setBusy(false);
+          return;
+        }
+        if (!data?.url) {
+          setError("Could not start Google sign-in.");
+          setBusy(false);
+          return;
+        }
+        await native.browser.open({ url: data.url });
+        setBusy(false);
+        return;
+      }
+
       const { error: oauthErr } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {

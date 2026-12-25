@@ -1,3 +1,4 @@
+import { CAPACITOR_AUTH_REDIRECT, getCapacitorOAuthPlugins } from "./capacitorAuth";
 import { createClient } from "@supabase/supabase-js";
 
 export const supabase = createClient(
@@ -22,14 +23,30 @@ export function setUserGeminiKey(key: string): void {
   }
 }
 
-export const login = () =>
-  supabase.auth.signInWithOAuth({
+export const login = async () => {
+  const native = getCapacitorOAuthPlugins();
+  if (native) {
+    const res = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: CAPACITOR_AUTH_REDIRECT,
+        skipBrowserRedirect: true,
+        queryParams: { prompt: "select_account" },
+      },
+    });
+    if (!res.error && res.data?.url) {
+      await native.browser.open({ url: res.data.url });
+    }
+    return res;
+  }
+  return supabase.auth.signInWithOAuth({
     provider: "google",
     options: {
       redirectTo:
         typeof window !== "undefined" ? window.location.origin : undefined,
     },
   });
+};
 
 // --- Phase 8: Render Free Cold-Start Tracking ---
 const IDLE_WINDOW_MS = 14 * 60 * 1000;
