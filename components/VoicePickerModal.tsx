@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Check, Loader2, PhoneCall, Play, Square, X } from "lucide-react";
 import {
@@ -35,22 +35,55 @@ export default function VoicePickerModal({
   onClose,
   onStartSpeak,
 }: VoicePickerModalProps) {
+  const onCloseRef = useRef(onClose);
+  const onStopPreviewRef = useRef(onStopPreview);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+    onStopPreviewRef.current = onStopPreview;
+  }, [onClose, onStopPreview]);
+
   useEffect(() => {
     if (!open) return;
+    let pushedHistory = false;
+    let closedByPop = false;
+    try {
+      window.history.pushState({ sbVoiceModal: true }, "");
+      pushedHistory = true;
+    } catch {
+      // Ignore history restrictions
+    }
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        onStopPreview();
-        onClose();
+        onStopPreviewRef.current();
+        onCloseRef.current();
       }
     };
+    const onPopState = () => {
+      closedByPop = true;
+      onStopPreviewRef.current();
+      onCloseRef.current();
+    };
+
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("popstate", onPopState);
     return () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("popstate", onPopState);
+      if (pushedHistory && !closedByPop) {
+        try {
+          if (window.history.state && (window.history.state as { sbVoiceModal?: boolean }).sbVoiceModal) {
+            window.history.back();
+          }
+        } catch {
+          // Ignore history back errors
+        }
+      }
     };
-  }, [open, onClose, onStopPreview]);
+  }, [open]);
 
   if (!open || typeof document === "undefined") return null;
 
@@ -106,7 +139,7 @@ export default function VoicePickerModal({
                 <button
                   key={opt.code}
                   type="button"
-                  onClick={() => onChange({ ...prefs, language: opt.code })}
+                  onClick={() => { onStopPreview(); onChange({ ...prefs, language: opt.code }); }}
                   className={`min-h-[44px] rounded-xl border text-xs font-bold transition ${
                     selected
                       ? "border-purple-300 bg-purple-600 text-white shadow-sm"

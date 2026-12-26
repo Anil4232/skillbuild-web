@@ -370,6 +370,8 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   const [ttsLoadingId, setTtsLoadingId] = useState<string | null>(null);
   const [voicePrefs, setVoicePrefs] = useState<VoicePrefs>(DEFAULT_VOICE_PREFS);
   const [voicePickerOpen, setVoicePickerOpen] = useState(false);
+  const [expandedTips, setExpandedTips] = useState<Record<string, boolean>>({});
+  const [ttsNotice, setTtsNotice] = useState("");
 
   // Message tap/long-press actions (Copy & Edit)
   const [selectedMsgId, setSelectedMsgId] = useState<string | null>(null);
@@ -390,6 +392,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   const latestInterimRef = useRef<string>("");
   const manualStopRef = useRef<boolean>(false);
   const heardSpeechRef = useRef<boolean>(false);
+  const silentRestartsRef = useRef<number>(0);
   const isRecordingRef = useRef<boolean>(false);
   const recRunIdRef = useRef<number>(0);
   const recRestartTimerRef = useRef<number | null>(null);
@@ -578,6 +581,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     utteranceRef.current = null;
     setTtsLoadingId(null);
     setSpeakingMsgId(null);
+    setTtsNotice("");
   }, []);
 
   const closeScoreModal = useCallback(() => {
@@ -635,18 +639,21 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
             if (utteranceRef.current === utter) {
               utteranceRef.current = null;
               setSpeakingMsgId(null);
+              setTtsNotice("");
             }
           };
           utter.onerror = () => {
             if (utteranceRef.current === utter) {
               utteranceRef.current = null;
               setSpeakingMsgId(null);
+              setTtsNotice("");
             }
           };
 
           utteranceRef.current = utter;
           setTtsLoadingId(null);
           setSpeakingMsgId(msgId);
+          setTtsNotice("AI voice busy — playing with device voice.");
           if (!isAndroid && synth.paused) synth.resume();
           synth.speak(utter);
         } catch {
@@ -701,6 +708,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
         };
         setTtsLoadingId(null);
         setSpeakingMsgId(msgId);
+        setTtsNotice("");
         void audio.play().catch(() => {
           if (ttsAudioRef.current === audio) {
             ttsAudioRef.current = null;
@@ -919,6 +927,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
         const { finalText, interimText: nextInterim } = extractTranscriptParts(event.results);
         if (finalText || nextInterim) {
           heardSpeechRef.current = true;
+          silentRestartsRef.current = 0;
         }
         latestFinalRef.current = finalText;
         latestInterimRef.current = nextInterim;
@@ -932,6 +941,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
         if (runId !== recRunIdRef.current) return;
         if (event.error === "aborted") return;
 
+        if (event.error === "no-speech") return;
         manualStopRef.current = true;
         if (event.error === "not-allowed" || event.error === "service-not-allowed") {
           setError("Microphone access was blocked. Allow mic permission or type your response.");
@@ -966,7 +976,11 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
           setDraft(committed);
         }
 
-        const shouldContinue = !manualStopRef.current && isMobile && heardSpeechRef.current;
+        const allowSilentPause = !heardSpeechRef.current && silentRestartsRef.current < 2;
+        const shouldContinue = !manualStopRef.current && isMobile && (heardSpeechRef.current || allowSilentPause);
+        if (shouldContinue && !heardSpeechRef.current) {
+          silentRestartsRef.current += 1;
+        }
         latestFinalRef.current = "";
         latestInterimRef.current = "";
         heardSpeechRef.current = false;
@@ -1013,6 +1027,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     stopSpeaking();
     setError("");
     manualStopRef.current = false;
+    silentRestartsRef.current = 0;
     baseDraftRef.current = draft.trim();
     startRecognitionInstance();
   };
@@ -2395,24 +2410,64 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                             {fb.key_fix}
                           </p>
                         )}
-                        {hasStructureHint && (
-                          <p className="rounded-lg bg-white/90 px-2.5 py-1.5 text-purple-950 ring-1 ring-purple-100">
-                            <span className="font-semibold text-[#5b21b6]">Structure: </span>
-                            {fb?.structure_hint}
-                          </p>
-                        )}
-                        {fb?.vocab_upgrade && (
-                          <p className="text-purple-900">
-                            <span className="font-semibold">Vocab upgrade: </span>
-                            {fb.vocab_upgrade}
-                          </p>
-                        )}
-                        {fb?.helper_hint && (
-                          <p className="rounded-lg bg-white/90 px-2.5 py-1.5 text-purple-950">
-                            <span className="font-semibold text-[#5b21b6]">Helper note: </span>
-                            {fb.helper_hint}
-                          </p>
-                        )}
+                        {(() => {
+                          const secondaryCount =
+                            (hasStructureHint ? 1 : 0) +
+                            (fb?.vocab_upgrade ? 1 : 0) +
+                            (fb?.helper_hint ? 1 : 0);
+                          if (secondaryCount === 0) return null;
+                          const hasPrimary = Boolean(
+                            (fb?.better_version && !fb.is_clean) || fb?.key_fix
+                          );
+                          const isOpen = !hasPrimary || Boolean(expandedTips[msg.id]);
+                          return (
+                            <>
+                              {hasPrimary && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedTips((prev) => ({
+                                      ...prev,
+                                      [msg.id]: !prev[msg.id],
+                                    }))
+                                  }
+                                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#5b21b6] hover:underline"
+                                >
+                                  <ChevronDown
+                                    className={`h-3 w-3 transition-transform ${
+                                      isOpen ? "rotate-180" : ""
+                                    }`}
+                                  />
+                                  {isOpen
+                                    ? "Hide extra tips"
+                                    : `More tips (${secondaryCount})`}
+                                </button>
+                              )}
+                              {isOpen && (
+                                <div className="space-y-1.5">
+                                  {hasStructureHint && (
+                                    <p className="rounded-lg bg-white/90 px-2.5 py-1.5 text-purple-950 ring-1 ring-purple-100">
+                                      <span className="font-semibold text-[#5b21b6]">Structure: </span>
+                                      {fb?.structure_hint}
+                                    </p>
+                                  )}
+                                  {fb?.vocab_upgrade && (
+                                    <p className="text-purple-900">
+                                      <span className="font-semibold">Vocab upgrade: </span>
+                                      {fb.vocab_upgrade}
+                                    </p>
+                                  )}
+                                  {fb?.helper_hint && (
+                                    <p className="rounded-lg bg-white/90 px-2.5 py-1.5 text-purple-950">
+                                      <span className="font-semibold text-[#5b21b6]">Helper note: </span>
+                                      {fb.helper_hint}
+                                    </p>
+                                  )}
+                                </div>
+                              )}
+                            </>
+                          );
+                        })()}
                       </div>
                     )}
                   </div>
@@ -2512,6 +2567,20 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                 </div>
               )}
 
+              {ttsNotice && (
+                <div className="mb-1.5 flex items-center justify-between gap-2 rounded-xl border border-purple-200/80 bg-purple-50/80 px-3 py-1 text-[11px] font-medium text-purple-900">
+                  <span>{ttsNotice}</span>
+                  <button
+                    type="button"
+                    onClick={() => setTtsNotice("")}
+                    aria-label="Dismiss voice notice"
+                    className="text-purple-600 hover:text-purple-900"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              )}
+
               <div className="flex flex-col gap-1.5 rounded-2xl border border-purple-200 bg-purple-50/25 p-2 focus-within:border-[#5b21b6] focus-within:bg-white">
                 <textarea
                   ref={composerInputRef}
@@ -2554,7 +2623,6 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                       setBannerOpen(false);
                       setVoicePickerOpen(true);
                     }}
-                    disabled={busyKey === "turn"}
                     aria-label="Choose voice and accent"
                     title="Voice & Accent (Speak + Listen)"
                     className="inline-flex h-10 w-full min-w-0 items-center justify-center gap-1 rounded-xl border border-purple-200 bg-white px-1.5 text-[11px] font-semibold text-[#5b21b6] transition hover:bg-purple-50 disabled:opacity-45"
@@ -2653,7 +2721,10 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={() => setShowSuggestions(false)}
+            onClick={() => {
+              resetToLobbyLocal();
+              writeCommUrl(null, false);
+            }}
             aria-label="Back to Communication Skills"
             className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-purple-200 bg-white text-[#5b21b6] shadow-2xs transition hover:bg-purple-50"
           >

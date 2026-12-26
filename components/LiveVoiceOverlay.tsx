@@ -915,7 +915,7 @@ export default function LiveVoiceOverlay({
       ? "Coach speaking (interrupt anytime)"
       : muted
       ? "Microphone muted"
-      : "Listening ? just start talking";
+      : "Listening \u2014 take your time";
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col justify-between bg-gradient-to-b from-[#1e1136] via-[#2e1754] to-[#120a24] px-5 pt-8 pb-[max(2rem,env(safe-area-inset-bottom))] text-white">
