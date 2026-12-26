@@ -27,7 +27,8 @@ import {
   X,
 } from "lucide-react";
 import LiveVoiceOverlay, {
-  LiveTurn,
+  type LiveCallStats,
+  type LiveTurn,
   UNSAVED_CALL_STORAGE_KEY,
 } from "@/components/LiveVoiceOverlay";
 import VoicePickerModal from "@/components/VoicePickerModal";
@@ -451,6 +452,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   // Live Call & recovery state
   const [liveCallOpen, setLiveCallOpen] = useState(false);
   const [unsavedCall, setUnsavedCall] = useState<UnsavedCallBackup | null>(null);
+  const [recentCallSummary, setRecentCallSummary] = useState<LiveCallStats | null>(null);
 
   // Busy & errors
   const [busyKey, setBusyKey] = useState("");
@@ -501,6 +503,12 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   useEffect(() => {
     showSuggestionsRef.current = showSuggestions;
   }, [showSuggestions]);
+
+  useEffect(() => {
+    if (liveCallOpen) {
+      setRecentCallSummary(null);
+    }
+  }, [liveCallOpen]);
 
   // Detect browser voice capabilities, restore preferences & check unsaved call backup
   useEffect(() => {
@@ -1137,6 +1145,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       setActiveMode(mode);
       setActiveSession(null);
       setPolishFocus(null);
+      setRecentCallSummary(null);
       setScorecard(null);
       setScoreModalOpen(false);
       setLastScoredTurnCount(0);
@@ -1644,21 +1653,32 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     session: Record<string, unknown>;
     messages: Record<string, unknown>[];
     shouldScore: boolean;
+    callStats?: LiveCallStats;
   }) {
     setLiveCallOpen(false);
     setUnsavedCall(null);
     const savedSession = payload.session as unknown as CommSession;
     const savedMsgs = payload.messages as unknown as CommMessage[];
 
-    const wasOnLobby = !activeModeRef.current && !showSuggestionsRef.current;
     activeModeRef.current = savedSession.mode;
     showSuggestionsRef.current = false;
     setShowSuggestions(false);
-    if (wasOnLobby) {
-      pushedFromLobbyRef.current = true;
-      writeCommUrl({ mode: savedSession.mode }, true);
+    writeCommUrl(savedSession.mode === "conversation" ? null : { mode: savedSession.mode }, false);
+
+    if (!payload.shouldScore) {
+      const userCount = savedMsgs.filter((m) => m.role === "user").length;
+      if (userCount > 0) {
+        setRecentCallSummary(
+          payload.callStats ?? {
+            studentTalkPct: null,
+            avgWpm: null,
+            userWords: 0,
+            userTurns: userCount,
+          }
+        );
+      }
     } else {
-      writeCommUrl({ mode: savedSession.mode }, false);
+      setRecentCallSummary(null);
     }
     setActiveMode(savedSession.mode);
     setActiveSession(savedSession);
@@ -2723,6 +2743,46 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
+                </div>
+              )}
+
+              {recentCallSummary && activeSession && !editingMsgId && (
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/90 px-3 py-2 text-xs text-emerald-950">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-semibold text-emerald-900">Call saved</span>
+                    {recentCallSummary.studentTalkPct !== null && (
+                      <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-200">
+                        You spoke {recentCallSummary.studentTalkPct}%
+                      </span>
+                    )}
+                    {recentCallSummary.avgWpm !== null && (
+                      <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-[#5b21b6] ring-1 ring-purple-200">
+                        ~{recentCallSummary.avgWpm} WPM
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRecentCallSummary(null);
+                        void handleFinishSession();
+                      }}
+                      disabled={busyKey === "finish" || busyKey === "turn"}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      <Award className="h-3 w-3" />
+                      {busyKey === "finish" ? "Scoring..." : "Score Call"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRecentCallSummary(null)}
+                      aria-label="Dismiss call summary"
+                      className="rounded-md p-1 text-emerald-700 hover:bg-emerald-100"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
               )}
 

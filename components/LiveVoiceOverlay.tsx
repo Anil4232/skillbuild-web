@@ -20,6 +20,14 @@ import { api } from "@/lib/api";
 export type LiveTurn = {
   role: "user" | "assistant";
   content: string;
+  duration_sec?: number;
+};
+
+export type LiveCallStats = {
+  studentTalkPct: number | null;
+  avgWpm: number | null;
+  userWords: number;
+  userTurns: number;
 };
 
 type CaptionRow = {
@@ -28,6 +36,9 @@ type CaptionRow = {
   text: string;
   interim: string;
   done: boolean;
+  startedAt?: number;
+  lastDeltaAt?: number;
+  endedAt?: number;
 };
 
 type CallStatus =
@@ -60,6 +71,7 @@ interface LiveVoiceOverlayProps {
     session: Record<string, unknown>;
     messages: Record<string, unknown>[];
     shouldScore: boolean;
+    callStats?: LiveCallStats;
   }) => void;
 }
 
@@ -97,6 +109,23 @@ function formatDuration(totalSec: number): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
+function estimateRowDurationSec(r: CaptionRow): number | undefined {
+  if (!r.startedAt) return undefined;
+  const spanDelta =
+    r.lastDeltaAt && r.lastDeltaAt > r.startedAt ? (r.lastDeltaAt - r.startedAt) / 1000 : 0;
+  const endRef = r.endedAt ?? Date.now();
+  const spanStop = endRef > r.startedAt ? (endRef - r.startedAt) / 1000 : 0;
+
+  let sec = 0;
+  if (spanDelta >= 0.35) {
+    sec = spanDelta + 0.55;
+  } else if (spanStop >= 0.5) {
+    sec = Math.max(0.6, spanStop - 0.7);
+  }
+  if (sec < 0.45) return undefined;
+  return Math.round(Math.min(300, sec) * 100) / 100;
+}
+
 function mergeCaptionTurns(rows: CaptionRow[]): LiveTurn[] {
   const out: LiveTurn[] = [];
   for (const r of rows) {
@@ -104,14 +133,51 @@ function mergeCaptionTurns(rows: CaptionRow[]): LiveTurn[] {
       .replace(/\s+/g, " ")
       .trim();
     if (!combined) continue;
+    const dur = estimateRowDurationSec(r);
     const prev = out[out.length - 1];
     if (prev && prev.role === r.role) {
       prev.content = `${prev.content} ${combined}`.trim();
+      if (typeof dur === "number") {
+        prev.duration_sec = Math.round(((prev.duration_sec ?? 0) + dur) * 100) / 100;
+      }
     } else {
-      out.push({ role: r.role, content: combined });
+      out.push(
+        typeof dur === "number"
+          ? { role: r.role, content: combined, duration_sec: dur }
+          : { role: r.role, content: combined }
+      );
     }
   }
   return out;
+}
+
+function computeCallStats(turns: LiveTurn[]): LiveCallStats {
+  let userSec = 0;
+  let coachSec = 0;
+  let userWords = 0;
+  let userTurns = 0;
+  for (const t of turns) {
+    const words = t.content.split(/\s+/).filter(Boolean).length;
+    const dur = typeof t.duration_sec === "number" && t.duration_sec > 0 ? t.duration_sec : 0;
+    if (t.role === "user") {
+      userTurns += 1;
+      userWords += words;
+      userSec += dur;
+    } else {
+      coachSec += dur;
+    }
+  }
+  const totalSec = userSec + coachSec;
+  const studentTalkPct =
+    totalSec >= 3 ? Math.round((userSec / totalSec) * 100) : null;
+  let avgWpm: number | null = null;
+  if (userWords >= 8 && userSec >= 3) {
+    const rawWpm = Math.round((userWords / userSec) * 60);
+    if (rawWpm >= 30 && rawWpm <= 260) {
+      avgWpm = rawWpm;
+    }
+  }
+  return { studentTalkPct, avgWpm, userWords, userTurns };
 }
 
 async function readDetail(res: Response, fallback: string): Promise<string> {
@@ -391,6 +457,7 @@ export default function LiveVoiceOverlay({
           session: data.session,
           messages: Array.isArray(data.messages) ? data.messages : [],
           shouldScore: false,
+          callStats: computeCallStats(turns),
         });
       } catch (e) {
         const msg =
@@ -458,9 +525,10 @@ export default function LiveVoiceOverlay({
           const tid = String(ev.transcript_id || `t-${Date.now()}`);
           const role: "user" | "assistant" = ev.source === "user" ? "user" : "assistant";
           setStatus(role === "assistant" ? "speaking" : "listening");
+          const now = Date.now();
           setCaptions((prev) => {
             if (prev.some((c) => c.id === tid)) return prev;
-            return [...prev, { id: tid, role, text: "", interim: "", done: false }];
+            return [...prev, { id: tid, role, text: "", interim: "", done: false, startedAt: now }];
           });
         } else if (eventType === "output.transcript.delta") {
           const tid = String(ev.transcript_id || "");
@@ -469,6 +537,7 @@ export default function LiveVoiceOverlay({
           const isInterim = ev.transcription_type === "interim";
           if (!tid || !text) continue;
           setStatus(role === "assistant" ? "speaking" : "listening");
+          const now = Date.now();
           setCaptions((prev) => {
             const exists = prev.some((c) => c.id === tid);
             if (!exists) {
@@ -480,26 +549,33 @@ export default function LiveVoiceOverlay({
                   text: isInterim ? "" : text,
                   interim: isInterim ? text : "",
                   done: false,
+                  startedAt: now,
+                  lastDeltaAt: now,
                 },
               ];
             }
             return prev.map((c) => {
               if (c.id !== tid) return c;
-              if (isInterim) return { ...c, interim: text };
-              return { ...c, text: `${c.text}${text}`, interim: "" };
+              const startedAt = c.startedAt ?? now;
+              if (isInterim) return { ...c, startedAt, lastDeltaAt: now, interim: text };
+              return { ...c, startedAt, lastDeltaAt: now, text: `${c.text}${text}`, interim: "" };
             });
           });
         } else if (eventType === "output.transcript.stop") {
           const tid = String(ev.transcript_id || "");
           if (!tid) continue;
+          const now = Date.now();
           setCaptions((prev) =>
-            prev.map((c) => (c.id === tid ? { ...c, interim: "", done: true } : c))
+            prev.map((c) => (c.id === tid ? { ...c, interim: "", done: true, endedAt: c.endedAt ?? now } : c))
           );
         } else if (eventType === "output.interrupted") {
           setStatus("listening");
+          const now = Date.now();
           setCaptions((prev) =>
             prev.map((c) =>
-              c.role === "assistant" && !c.done ? { ...c, interim: "", done: true } : c
+              c.role === "assistant" && !c.done
+                ? { ...c, interim: "", done: true, endedAt: c.endedAt ?? now }
+                : c
             )
           );
         } else if (eventType === "interaction.status_update") {
