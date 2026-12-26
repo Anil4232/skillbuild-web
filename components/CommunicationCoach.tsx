@@ -31,6 +31,7 @@ import LiveVoiceOverlay, {
   UNSAVED_CALL_STORAGE_KEY,
 } from "@/components/LiveVoiceOverlay";
 import VoicePickerModal from "@/components/VoicePickerModal";
+import Link from "next/link";
 import { api } from "@/lib/api";
 import {
   DEFAULT_VOICE_PREFS,
@@ -191,59 +192,127 @@ interface CommunicationCoachProps {
   onSessionActiveChange?: (active: boolean) => void;
 }
 
-const PRACTICE_MODES: { mode: CommMode; title: string; subtitle: string; badge: string }[] = [
-  {
-    mode: "conversation",
-    title: "AI Conversation Practice",
-    subtitle: "Natural back-and-forth speaking with real-time phrasing tips.",
-    badge: "Fluency",
-  },
-  {
-    mode: "gd",
-    title: "Group Discussion",
-    subtitle: "State your view, defend it with examples, and respond to counterpoints.",
-    badge: "GD",
-  },
-  {
-    mode: "viva",
-    title: "Viva & Pitch",
-    subtitle: "Practice structured explanations for placements, seminars, and demos.",
-    badge: "Viva",
-  },
-  {
-    mode: "polisher",
-    title: "Grammar & Sentence Polisher",
-    subtitle: "Turn rough thoughts into clear, natural, professional English.",
-    badge: "Grammar",
-  },
+type StarterChipItem = {
+  label: string;
+  prompt: string;
+};
+
+type PolishRegisterOption = {
+  id: string;
+  label: string;
+  instruction: string;
+  placeholder: string;
+  switchLangHint?: LangHint;
+};
+
+const MODE_TABS: { mode: CommMode; short: string; badge: string }[] = [
+  { mode: "conversation", short: "Chat", badge: "Fluency" },
+  { mode: "gd", short: "GD", badge: "Debate" },
+  { mode: "viva", short: "Viva", badge: "Interview" },
+  { mode: "polisher", short: "Polish", badge: "Rewrite" },
 ];
 
 const MODE_TITLES: Record<CommMode, string> = {
-  conversation: "AI Conversation Practice",
+  conversation: "AI Conversation",
   gd: "Group Discussion",
   viva: "Viva & Pitch",
-  polisher: "Grammar & Sentence Polisher",
+  polisher: "Sentence Polisher",
+};
+
+const MODE_GOALS: Record<CommMode, string> = {
+  conversation: "Build natural speaking flow with gentle, human-style phrasing upgrades.",
+  gd: "Take a clear stand, support it with 1 reason + 1 example (PREP), and handle counterpoints.",
+  viva: "Deliver crisp 30\u201360s answers for HR panels, project demos, and technical vivas.",
+  polisher: "Drop any rough sentence, email draft, or native-language thought for crisp professional English.",
+};
+
+const MODE_PLACEHOLDERS: Record<CommMode, { speech: string; textOnly: string }> = {
+  conversation: {
+    speech: "Talk about your day, a project, or tap Speak for a live call...",
+    textOnly: "Type your message or tap Speak for a live call...",
+  },
+  gd: {
+    speech: "State your stand with 1 reason + 1 example, or tap a GD prompt...",
+    textOnly: "Type your viewpoint or tap a GD prompt above...",
+  },
+  viva: {
+    speech: "Answer like a viva panel, pitch a project, or tap Speak...",
+    textOnly: "Type your viva answer or tap a quick-start chip above...",
+  },
+  polisher: {
+    speech: "Speak or paste a rough sentence to rewrite cleanly...",
+    textOnly: "Paste any rough sentence or email draft to polish...",
+  },
 };
 
 const MODE_OPENERS: Record<CommMode, string> = {
   conversation:
-    "Hi! Ready for conversation practice. Start talking about anything - your day, a project, or an interview - or say 'give me a topic' to begin.",
-  gd: "Welcome to Group Discussion! Share any topic you want to debate, or say 'give me a topic' and I will open with a statement for you to respond to.",
-  viva: "Viva & Pitch practice is ready. Start your self-introduction, walk me through a project, or ask me to quiz you on any CS/AI concept.",
+    "Hi! I'm ready for natural conversation practice. Tell me about your day, a project, or pick a quick topic below to start.",
+  gd: "Group Discussion mode is on. Pick a topic below or share your own debatable statement ? state your stand clearly and I'll challenge it like a real GD panel.",
+  viva: "Viva & Pitch panel is ready. Choose HR, Project Defense, or Technical Viva below ? or start your 30-second self-introduction right away.",
   polisher:
-    "Grammar & Sentence Polisher is ready. Speak or type any sentence you want to sound clearer and more natural, and I will polish it with a short tip.",
+    "Sentence Polisher is ready. Pick a register below (like Formal Email or Interview) and paste or speak your rough line ? I'll rewrite it cleanly and explain why.",
 };
 
-const STARTER_CHIPS: Record<CommMode, string[]> = {
-  conversation: ["Give me a topic", "Talk about my project", "Practice an HR intro"],
-  gd: ["Give me a GD topic", "Will AI replace coding jobs?", "Remote vs office work"],
-  viva: ["Ask me a Python question", "Quiz me on DSA", "I'll pitch my project"],
-  polisher: [
-    "Polish an email to my professor",
-    "Improve my self-intro",
-    "Make this sound professional",
+const STARTER_CHIPS: Record<CommMode, StarterChipItem[]> = {
+  conversation: [
+    { label: "Fresh topic", prompt: "Give me a fresh everyday or workplace topic to talk about." },
+    { label: "Daily standup", prompt: "Let's practice a 60-second daily work update about what I worked on today." },
+    { label: "HR intro", prompt: "Let's practice my self-introduction for a placement interview." },
+    { label: "Telugu/Hindi \u2192 English", prompt: "I will share a rough thought in Telugu or simple English ? help me express it naturally." },
   ],
+  gd: [
+    { label: "Random GD topic", prompt: "Give me a fresh debatable GD topic and open with a clear stance so I can respond." },
+    { label: "AI & coding jobs", prompt: "Let's debate: Will AI tools replace entry-level software engineers? Give me an opening stand." },
+    { label: "Remote vs office", prompt: "Let's debate: Should fresh graduates work from the office instead of remotely? Open the discussion." },
+    { label: "Counter my view", prompt: "I'll share my stand on a topic ? challenge me with one sharp counterpoint." },
+  ],
+  viva: [
+    { label: "HR interview", prompt: "Act as an HR interviewer and ask me one realistic placement question." },
+    { label: "Project defense", prompt: "Act as a viva panelist. Ask me to pitch my main engineering project and grill me on design choices." },
+    { label: "Python / DSA viva", prompt: "Quiz me with one conceptual Python or DSA viva question and evaluate how clearly I explain it." },
+    { label: "60s self-intro", prompt: "Ask me 'Tell me about yourself' and critique my structure and clarity." },
+  ],
+  polisher: [],
 };
+
+const POLISH_REGISTERS: PolishRegisterOption[] = [
+  {
+    id: "formal-email",
+    label: "Formal Email",
+    instruction: "Polish this as a polite, concise formal email",
+    placeholder: "Paste or speak your rough email message to a professor or manager...",
+  },
+  {
+    id: "interview",
+    label: "Interview Answer",
+    instruction: "Polish this as a confident, structured interview answer",
+    placeholder: "Speak or type your rough interview answer to tighten it up...",
+  },
+  {
+    id: "team-chat",
+    label: "Team Chat",
+    instruction: "Polish this as a crisp, natural workplace chat message",
+    placeholder: "Type a rough update or request for a teammate or Slack/WhatsApp group...",
+  },
+  {
+    id: "native-bridge",
+    label: "Telugu/Hindi \u2192 English",
+    instruction: "Turn this Telugu, Hindi, or direct-translation thought into natural spoken English",
+    placeholder: "Type or speak your thought in Telugu, Hindi, or rough English...",
+    switchLangHint: "en-te",
+  },
+];
+
+function makeOpenerMessage(mode: CommMode): CommMessage {
+  return {
+    id: `opener-${mode}-${Date.now()}`,
+    session_id: "new",
+    role: "assistant",
+    content: MODE_OPENERS[mode],
+    model: "opener",
+  };
+}
 
 const LANG_OPTIONS: { code: LangHint; label: string }[] = [
   { code: "en", label: "EN" },
@@ -345,17 +414,18 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   const [suggestions, setSuggestions] = useState<SuggestionsData | null>(null);
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
 
-  // Navigation: Lobby | Suggestions | Full-Screen Practice Console
+  // Navigation: Unified Practice Studio | Suggestions Report
   const [showSuggestions, setShowSuggestions] = useState(false);
-  const [activeMode, setActiveMode] = useState<CommMode | null>(null);
+  const [activeMode, setActiveMode] = useState<CommMode>("conversation");
   const [activeSession, setActiveSession] = useState<CommSession | null>(null);
+  const [polishFocus, setPolishFocus] = useState<PolishRegisterOption | null>(null);
 
   // Console UI controls
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [bannerOpen, setBannerOpen] = useState(false);
   const [difficulty, setDifficulty] = useState<Difficulty>("intermediate");
   const [languageHint, setLanguageHint] = useState<LangHint>("en");
-  const [messages, setMessages] = useState<CommMessage[]>([]);
+  const [messages, setMessages] = useState<CommMessage[]>(() => [makeOpenerMessage("conversation")]);
   const [scorecard, setScorecard] = useState<Scorecard | null>(null);
   const [scoreModalOpen, setScoreModalOpen] = useState(false);
   const [lastScoredTurnCount, setLastScoredTurnCount] = useState(0);
@@ -410,19 +480,19 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   const ttsReqIdRef = useRef<number>(0);
   const pushedFromLobbyRef = useRef<boolean>(false);
   const commBasePathRef = useRef<string>("/communication");
-  const activeModeRef = useRef<CommMode | null>(null);
+  const activeModeRef = useRef<CommMode>("conversation");
   const showSuggestionsRef = useRef<boolean>(false);
   const openModeLocalRef = useRef<((mode: CommMode) => void) | null>(null);
   const openSuggestionsLocalRef = useRef<((showSpinner?: boolean) => void) | null>(null);
   const resetToLobbyLocalRef = useRef<(() => void) | null>(null);
 
-  // Enable fullBleed AppShell whenever inside the practice console
+  // Enable fullBleed AppShell while in Practice Studio; restore AppShell layout on Suggestions
   useEffect(() => {
-    onSessionActiveChange?.(Boolean(activeMode));
+    onSessionActiveChange?.(!showSuggestions);
     return () => {
       onSessionActiveChange?.(false);
     };
-  }, [activeMode, onSessionActiveChange]);
+  }, [showSuggestions, onSessionActiveChange]);
 
   useEffect(() => {
     activeModeRef.current = activeMode;
@@ -1054,7 +1124,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     []
   );
 
-  // Navigation actions
+  // Navigation actions (Unified Practice Studio <-> Suggestions)
   const openModeLocal = useCallback(
     (mode: CommMode) => {
       if (isRecordingRef.current) stopRecording(true);
@@ -1066,6 +1136,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       setShowSuggestions(false);
       setActiveMode(mode);
       setActiveSession(null);
+      setPolishFocus(null);
       setScorecard(null);
       setScoreModalOpen(false);
       setLastScoredTurnCount(0);
@@ -1076,28 +1147,15 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       setSelectedMsgId(null);
       setEditingMsgId(null);
       recordedDurationRef.current = null;
-
-      const openerMsg: CommMessage = {
-        id: `opener-${mode}-${Date.now()}`,
-        session_id: "new",
-        role: "assistant",
-        content: MODE_OPENERS[mode],
-        model: "opener",
-      };
-      setMessages([openerMsg]);
+      setMessages([makeOpenerMessage(mode)]);
     },
     [stopRecording, stopSpeaking]
   );
 
   const openModeDirectly = useCallback(
     (mode: CommMode) => {
-      const wasOnLobby = !activeModeRef.current && !showSuggestionsRef.current;
-      if (wasOnLobby) {
-        pushedFromLobbyRef.current = true;
-        writeCommUrl({ mode }, true);
-      } else {
-        writeCommUrl({ mode }, false);
-      }
+      pushedFromLobbyRef.current = false;
+      writeCommUrl(mode === "conversation" ? null : { mode }, false);
       openModeLocal(mode);
     },
     [openModeLocal, writeCommUrl]
@@ -1109,10 +1167,10 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       stopSpeaking();
       setLiveCallOpen(false);
       setScoreModalOpen(false);
+      setBannerOpen(false);
+      setDrawerOpen(false);
       setError("");
-      activeModeRef.current = null;
       showSuggestionsRef.current = true;
-      setActiveMode(null);
       setShowSuggestions(true);
       refreshInBackground(showSpinner);
     },
@@ -1120,8 +1178,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   );
 
   const openSuggestionsView = useCallback(() => {
-    const wasOnLobby = !activeModeRef.current && !showSuggestionsRef.current;
-    if (wasOnLobby) {
+    if (!showSuggestionsRef.current) {
       pushedFromLobbyRef.current = true;
       writeCommUrl({ view: "suggestions" }, true);
     } else {
@@ -1130,50 +1187,38 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     openSuggestionsLocal(!suggestions);
   }, [openSuggestionsLocal, suggestions, writeCommUrl]);
 
-  const resetToLobbyLocal = useCallback(() => {
+  const closeSuggestionsLocal = useCallback(() => {
     if (isRecordingRef.current) stopRecording(true);
     stopSpeaking();
-    setLiveCallOpen(false);
-    activeModeRef.current = null;
     showSuggestionsRef.current = false;
-    setActiveMode(null);
-    setActiveSession(null);
-    setScorecard(null);
-    setScoreModalOpen(false);
-    setLastScoredTurnCount(0);
-    setMessages([]);
-    setBannerOpen(false);
-    setDrawerOpen(false);
     setShowSuggestions(false);
-    setSelectedMsgId(null);
-    setEditingMsgId(null);
     setError("");
     refreshInBackground(false);
   }, [refreshInBackground, stopRecording, stopSpeaking]);
 
-  const exitToLobby = useCallback(() => {
+  const exitSuggestions = useCallback(() => {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
-      const hasSubView = params.has("mode") || params.has("view");
-      if (pushedFromLobbyRef.current && hasSubView) {
+      if (pushedFromLobbyRef.current && params.get("view") === "suggestions") {
         pushedFromLobbyRef.current = false;
-        resetToLobbyLocal();
+        closeSuggestionsLocal();
         window.history.back();
         return;
       }
-      if (hasSubView) {
-        writeCommUrl(null, false);
+      if (params.get("view") === "suggestions") {
+        const targetMode = activeModeRef.current;
+        writeCommUrl(targetMode === "conversation" ? null : { mode: targetMode }, false);
       }
     }
     pushedFromLobbyRef.current = false;
-    resetToLobbyLocal();
-  }, [resetToLobbyLocal, writeCommUrl]);
+    closeSuggestionsLocal();
+  }, [closeSuggestionsLocal, writeCommUrl]);
 
   useEffect(() => {
     openModeLocalRef.current = openModeLocal;
     openSuggestionsLocalRef.current = openSuggestionsLocal;
-    resetToLobbyLocalRef.current = resetToLobbyLocal;
-  }, [openModeLocal, openSuggestionsLocal, resetToLobbyLocal]);
+    resetToLobbyLocalRef.current = closeSuggestionsLocal;
+  }, [openModeLocal, openSuggestionsLocal, closeSuggestionsLocal]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -1196,17 +1241,17 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       const modeParam = params.get("mode");
       const viewParam = params.get("view");
 
-      if (isValidCommMode(modeParam)) {
-        if (activeModeRef.current !== modeParam) {
-          openModeLocalRef.current?.(modeParam);
-        }
-      } else if (viewParam === "suggestions") {
-        if (!showSuggestionsRef.current || activeModeRef.current !== null) {
+      if (viewParam === "suggestions") {
+        if (!showSuggestionsRef.current) {
           openSuggestionsLocalRef.current?.(false);
+        }
+      } else if (isValidCommMode(modeParam)) {
+        if (showSuggestionsRef.current || activeModeRef.current !== modeParam) {
+          openModeLocalRef.current?.(modeParam);
         }
       } else {
         pushedFromLobbyRef.current = false;
-        if (activeModeRef.current !== null || showSuggestionsRef.current) {
+        if (showSuggestionsRef.current) {
           resetToLobbyLocalRef.current?.();
         }
       }
@@ -1362,7 +1407,7 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     if (!activeMode) return;
     if (isRecordingRef.current) stopRecording(true);
 
-    const combined = (
+    let combined = (
       overrideText ?? [draft.trim(), interimText.trim()].filter(Boolean).join(" ")
     ).trim();
     if (combined.length < 2) {
@@ -1377,6 +1422,11 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
         return;
       }
       setEditingMsgId(null);
+    }
+
+    if (!overrideText && activeMode === "polisher" && polishFocus) {
+      combined = `(${polishFocus.instruction}) ${combined}`;
+      setPolishFocus(null);
     }
 
     const durationSec = overrideText ? null : recordedDurationRef.current;
@@ -1701,9 +1751,9 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   );
 
   // =====================================================================
-  // VIEW 1: FULL-SCREEN PRACTICE CONSOLE
+  // VIEW 1: UNIFIED PRACTICE STUDIO
   // =====================================================================
-  if (activeMode) {
+  if (!showSuggestions) {
     const modeTitle = MODE_TITLES[activeMode];
     const hasScorecard = Boolean(scorecard);
     const hasNewTurnsSinceScore = !scorecard || userTurnCount > lastScoredTurnCount;
@@ -1732,7 +1782,18 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
               onClick={() => setBannerOpen((v) => !v)}
               className="min-w-0 flex-1 truncate px-2 text-center text-sm font-bold text-[#140d29] sm:text-base"
             >
-              {modeTitle}
+              Communication Studio
+            </button>
+
+            <button
+              type="button"
+              onClick={openSuggestionsView}
+              aria-label="View Suggestions and Insights"
+              title="Suggestions & Insights"
+              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-purple-200 bg-purple-50 px-2.5 text-xs font-semibold text-[#5b21b6] transition hover:bg-purple-100"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Insights</span>
             </button>
 
             {scorecard && (
@@ -1764,6 +1825,40 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                 }`}
               />
             </button>
+          </div>
+
+          {/* UNIFIED 4-MODE SWITCHER BAR */}
+          <div className="mx-auto max-w-4xl px-3 pb-2.5 sm:px-6">
+            <div
+              role="tablist"
+              aria-label="Communication practice modes"
+              className="grid grid-cols-4 gap-1 rounded-xl bg-purple-100/75 p-1"
+            >
+              {MODE_TABS.map((tab) => {
+                const isSelected = activeMode === tab.mode;
+                return (
+                  <button
+                    key={tab.mode}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => {
+                      if (tab.mode !== activeMode) {
+                        openModeDirectly(tab.mode);
+                      }
+                    }}
+                    className={`inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold transition ${
+                      isSelected
+                        ? "bg-[#5b21b6] text-white shadow-xs"
+                        : "text-purple-900 hover:bg-white/70"
+                    }`}
+                  >
+                    <ModeIcon mode={tab.mode} className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{tab.short}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* DROPDOWN PANEL */}
@@ -1905,12 +2000,20 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                 </button>
                 <button
                   type="button"
-                  onClick={exitToLobby}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50/60 px-3 py-2 text-xs font-semibold text-[#5b21b6] transition hover:bg-purple-100"
+                  onClick={openSuggestionsView}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50/70 px-3 py-2 text-xs font-semibold text-[#5b21b6] transition hover:bg-purple-100"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Suggestions &amp; Insights
+                </button>
+                <Link
+                  href="/dashboard"
+                  onClick={() => setDrawerOpen(false)}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 transition hover:bg-purple-50 hover:text-[#5b21b6]"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
-                  All Communication Modes
-                </button>
+                  Back to Home
+                </Link>
                 {sessions.length > 0 && (
                   <button
                     type="button"
@@ -2522,17 +2625,73 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
         <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-purple-200/80 bg-white/95 px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur lg:sticky lg:z-20 lg:px-6 lg:py-3">
             <div className="mx-auto max-w-3xl">
               {showStarters && (
-                <div className="mb-2 flex flex-wrap gap-1.5">
-                  {STARTER_CHIPS[activeMode].map((chip) => (
-                    <button
-                      key={chip}
-                      type="button"
-                      onClick={() => void handleSendTurn(chip)}
-                      className="rounded-full border border-purple-200 bg-purple-50/70 px-3 py-1 text-xs font-medium text-[#5b21b6] transition hover:border-[#5b21b6] hover:bg-purple-100"
-                    >
-                      {chip}
-                    </button>
-                  ))}
+                <div className="mb-2 rounded-2xl border border-purple-200/80 bg-purple-50/50 p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#5b21b6]">
+                      <ModeIcon mode={activeMode} className="h-3.5 w-3.5" />
+                      {modeTitle}
+                    </span>
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-purple-700/75">
+                      {activeMode === "polisher" ? "Pick a style" : "Quick start"}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] leading-snug text-zinc-600">
+                    {MODE_GOALS[activeMode]}
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {activeMode === "polisher"
+                      ? POLISH_REGISTERS.map((reg) => {
+                          const selected = polishFocus?.id === reg.id;
+                          return (
+                            <button
+                              key={reg.id}
+                              type="button"
+                              onClick={() => {
+                                if (selected) {
+                                  setPolishFocus(null);
+                                  return;
+                                }
+                                setPolishFocus(reg);
+                                if (reg.switchLangHint && languageHint === "en") {
+                                  setLanguageHint(reg.switchLangHint);
+                                }
+                                composerInputRef.current?.focus();
+                              }}
+                              className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                                selected
+                                  ? "border-[#5b21b6] bg-[#5b21b6] text-white"
+                                  : "border-purple-200 bg-white text-[#5b21b6] hover:border-[#5b21b6] hover:bg-purple-100"
+                              }`}
+                            >
+                              {reg.label}
+                            </button>
+                          );
+                        })
+                      : STARTER_CHIPS[activeMode].map((chip) => (
+                          <button
+                            key={chip.label}
+                            type="button"
+                            onClick={() => void handleSendTurn(chip.prompt)}
+                            className="rounded-full border border-purple-200 bg-white px-3 py-1 text-xs font-medium text-[#5b21b6] transition hover:border-[#5b21b6] hover:bg-purple-100"
+                          >
+                            {chip.label}
+                          </button>
+                        ))}
+                  </div>
+                </div>
+              )}
+
+              {activeMode === "polisher" && polishFocus && !editingMsgId && (
+                <div className="mb-1.5 flex items-center justify-between gap-2 rounded-xl border border-purple-200 bg-purple-50 px-3 py-1 text-[11px] font-semibold text-[#5b21b6]">
+                  <span>Style: {polishFocus.label}</span>
+                  <button
+                    type="button"
+                    onClick={() => setPolishFocus(null)}
+                    aria-label="Clear polish style"
+                    className="text-purple-600 hover:text-purple-900"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
                 </div>
               )}
 
@@ -2600,9 +2759,11 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                   placeholder={
                     editingMsgId
                       ? "Edit your message..."
+                      : activeMode === "polisher" && polishFocus
+                      ? polishFocus.placeholder
                       : speechSupported
-                      ? "Type, dictate with Mic, or tap Speak for a call..."
-                      : "Type your message or tap Speak for a call..."
+                      ? MODE_PLACEHOLDERS[activeMode].speech
+                      : MODE_PLACEHOLDERS[activeMode].textOnly
                   }
                   className="sb-autogrow max-h-36 min-h-[38px] w-full resize-none overflow-y-auto bg-transparent px-2.5 py-2 text-sm leading-5 text-zinc-800 outline-none"
                 />
@@ -2714,18 +2875,15 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
   // =====================================================================
   // VIEW 2: SUGGESTIONS REPORT
   // =====================================================================
-  if (showSuggestions) {
+  {
     const dims = suggestions?.dimensions;
     return (
       <div className="space-y-5">
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={() => {
-              resetToLobbyLocal();
-              writeCommUrl(null, false);
-            }}
-            aria-label="Back to Communication Skills"
+            onClick={exitSuggestions}
+            aria-label="Back to Communication Studio"
             className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-purple-200 bg-white text-[#5b21b6] shadow-2xs transition hover:bg-purple-50"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -2930,88 +3088,5 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
     );
   }
 
-  // =====================================================================
-  // VIEW 3: CLEAN LOBBY
-  // =====================================================================
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-[#5b21b6] sm:text-3xl">
-          Communication Skills
-        </h1>
-        <p className="mt-1 text-sm text-zinc-600">
-          Tap Suggestions to review your mistakes, or open any mode to start practicing right away.
-        </p>
-      </div>
-
-      {unsavedCall && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
-          <span>You have an unsaved live call transcript waiting to be uploaded.</span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleRetryUnsavedCall()}
-              disabled={busyKey === "retry-unsaved"}
-              className="rounded-lg bg-amber-600 px-3 py-1 font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
-            >
-              {busyKey === "retry-unsaved" ? "Saving..." : "Retry Save"}
-            </button>
-            <button
-              type="button"
-              onClick={dismissUnsavedCall}
-              className="rounded-lg border border-amber-300 px-2.5 py-1 font-semibold text-amber-800 hover:bg-amber-100"
-            >
-              Dismiss
-            </button>
-          </div>
-        </div>
-      )}
-
-      {error && (
-        <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
-          {error}
-        </div>
-      )}
-
-      <button
-        type="button"
-        onClick={openSuggestionsView}
-        className="w-full rounded-3xl border border-purple-200 bg-gradient-to-r from-purple-50 via-white to-purple-50/70 p-5 text-left shadow-2xs transition hover:border-[#5b21b6] hover:shadow-md"
-      >
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#5b21b6] text-white">
-            <Sparkles className="h-5 w-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-bold text-[#140d29]">Suggestions</h2>
-            <p className="mt-0.5 text-xs text-zinc-600">
-              Improvements needed and mistakes spotted across fluency, GD, viva, structure, and grammar.
-            </p>
-          </div>
-        </div>
-      </button>
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {PRACTICE_MODES.map((m) => (
-          <button
-            key={m.mode}
-            type="button"
-            onClick={() => openModeDirectly(m.mode)}
-            className="group rounded-3xl border border-purple-100 bg-white p-5 text-left shadow-2xs transition hover:-translate-y-0.5 hover:border-[#5b21b6] hover:shadow-md"
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-purple-100 text-[#5b21b6] transition group-hover:bg-[#5b21b6] group-hover:text-white">
-                <ModeIcon mode={m.mode} className="h-5 w-5" />
-              </div>
-              <span className="rounded-full bg-purple-50 px-3 py-1 text-[11px] font-semibold text-[#5b21b6]">
-                {m.badge}
-              </span>
-            </div>
-            <h2 className="mt-4 text-base font-bold text-[#140d29]">{m.title}</h2>
-            <p className="mt-1 text-xs leading-relaxed text-zinc-600">{m.subtitle}</p>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
+  // ================
 }
