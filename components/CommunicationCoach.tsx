@@ -1,5 +1,7 @@
 "use client";
 
+import { createPortal } from "react-dom";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -509,6 +511,50 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
       setRecentCallSummary(null);
     }
   }, [liveCallOpen]);
+
+  const callSummaryOpen = Boolean(recentCallSummary && activeSession && !editingMsgId);
+
+  useEffect(() => {
+    if (!callSummaryOpen) return;
+    let pushedHistory = false;
+    let closedByPop = false;
+    try {
+      window.history.pushState({ sbCallSummaryModal: true }, "");
+      pushedHistory = true;
+    } catch {
+      // Ignore history restrictions
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setRecentCallSummary(null);
+    };
+    const onPopState = () => {
+      closedByPop = true;
+      setRecentCallSummary(null);
+    };
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("popstate", onPopState);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("popstate", onPopState);
+      if (pushedHistory && !closedByPop) {
+        try {
+          if (
+            window.history.state &&
+            (window.history.state as { sbCallSummaryModal?: boolean }).sbCallSummaryModal
+          ) {
+            window.history.back();
+          }
+        } catch {
+          // Ignore history back errors
+        }
+      }
+    };
+  }, [callSummaryOpen]);
 
   // Detect browser voice capabilities, restore preferences & check unsaved call backup
   useEffect(() => {
@@ -2746,45 +2792,104 @@ export default function CommunicationCoach({ onSessionActiveChange }: Communicat
                 </div>
               )}
 
-              {recentCallSummary && activeSession && !editingMsgId && (
-                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/90 px-3 py-2 text-xs text-emerald-950">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-semibold text-emerald-900">Call saved</span>
-                    {recentCallSummary.studentTalkPct !== null && (
-                      <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-200">
-                        You spoke {recentCallSummary.studentTalkPct}%
-                      </span>
-                    )}
-                    {recentCallSummary.avgWpm !== null && (
-                      <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-[#5b21b6] ring-1 ring-purple-200">
-                        ~{recentCallSummary.avgWpm} WPM
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRecentCallSummary(null);
-                        void handleFinishSession();
-                      }}
-                      disabled={busyKey === "finish" || busyKey === "turn"}
-                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+              {callSummaryOpen &&
+                recentCallSummary &&
+                typeof document !== "undefined" &&
+                createPortal(
+                  <div
+                    className="fixed inset-0 z-[9980] flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-md"
+                    onClick={() => setRecentCallSummary(null)}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="call-saved-popup-title"
+                  >
+                    <div
+                      className="w-full max-w-xs rounded-3xl border border-purple-200/90 bg-white p-5 shadow-2xl sm:max-w-sm"
+                      onClick={(e) => e.stopPropagation()}
                     >
-                      <Award className="h-3 w-3" />
-                      {busyKey === "finish" ? "Scoring..." : "Score Call"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setRecentCallSummary(null)}
-                      aria-label="Dismiss call summary"
-                      className="rounded-md p-1 text-emerald-700 hover:bg-emerald-100"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              )}
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-2.5">
+                          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700">
+                            <CheckCircle2 className="h-5 w-5" />
+                          </span>
+                          <div>
+                            <h3
+                              id="call-saved-popup-title"
+                              className="text-base font-bold text-[#140d29]"
+                            >
+                              Call Saved
+                            </h3>
+                            <p className="text-[11px] text-zinc-500">
+                              Transcript is ready in your chat
+                            </p>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setRecentCallSummary(null)}
+                          aria-label="Close and go to chat"
+                          title="Close and view chat"
+                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-purple-100 bg-purple-50/70 text-zinc-600 transition hover:bg-purple-100 hover:text-[#5b21b6]"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+
+                      {(recentCallSummary.studentTalkPct !== null ||
+                        recentCallSummary.avgWpm !== null) ? (
+                        <div className="mt-4 grid grid-cols-2 gap-2.5">
+                          {recentCallSummary.studentTalkPct !== null && (
+                            <div className="rounded-2xl border border-emerald-100 bg-emerald-50/70 px-3 py-2.5 text-center">
+                              <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-800/80">
+                                You Spoke
+                              </p>
+                              <p className="mt-0.5 text-lg font-bold text-emerald-800">
+                                {recentCallSummary.studentTalkPct}%
+                              </p>
+                            </div>
+                          )}
+                          {recentCallSummary.avgWpm !== null && (
+                            <div className="rounded-2xl border border-purple-100 bg-purple-50/70 px-3 py-2.5 text-center">
+                              <p className="text-[10px] font-semibold uppercase tracking-wide text-purple-800/80">
+                                Pace
+                              </p>
+                              <p className="mt-0.5 text-lg font-bold text-[#5b21b6]">
+                                ~{recentCallSummary.avgWpm} WPM
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="mt-4 rounded-2xl border border-purple-100 bg-purple-50/50 px-3 py-2.5 text-center text-xs font-medium text-purple-900">
+                          {recentCallSummary.userTurns} spoken{" "}
+                          {recentCallSummary.userTurns === 1 ? "turn" : "turns"} saved
+                          {recentCallSummary.userWords > 0
+                            ? ` · ${recentCallSummary.userWords} words`
+                            : ""}
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRecentCallSummary(null);
+                          void handleFinishSession();
+                        }}
+                        disabled={busyKey === "finish" || busyKey === "turn"}
+                        className="mt-4 inline-flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-[#5b21b6] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#4c1d95] disabled:opacity-50"
+                      >
+                        {busyKey === "finish" ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Award className="h-4 w-4" />
+                        )}
+                        {busyKey === "finish" ? "Scoring..." : "Score This Call"}
+                      </button>
+                    </div>
+                  </div>,
+                  document.body
+                )}
 
               {ttsNotice && (
                 <div className="mb-1.5 flex items-center justify-between gap-2 rounded-xl border border-purple-200/80 bg-purple-50/80 px-3 py-1 text-[11px] font-medium text-purple-900">
